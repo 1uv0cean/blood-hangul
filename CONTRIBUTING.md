@@ -62,15 +62,17 @@ Use Node 22, the `BLOOD` environment variable from the setup above and LLVM's `w
 
 ```sh
 node web/build.mjs
-node --test web/tests/engine.test.mjs web/tests/unicode.test.mjs
+node --test web/tests/engine.test.mjs web/tests/unicode.test.mjs web/tests/smart.test.mjs
 node web/tests/snippets.mjs
 ```
 
 The first command builds the core and the [C ABI bridge](web/bridge/main.blood) in a temporary workspace. The output under `.cache/web` is the complete site. Serve that directory over HTTP to try it. For example, run `python -m http.server 8080 --bind 127.0.0.1 --directory .cache/web` and open <http://127.0.0.1:8080/>. Only static files are served. Search, conversion and code generation run on the device.
 
-The JS bridge accepts up to 4,096 UTF-8 bytes per argument. The page accepts 120 Unicode scalars per typed field, up to 30 nonempty rows, and preserves up to 600 scalars when feeding a conversion result back into the opposite direction. These limits belong to the demo. The native package has no such fixed limits.
+The JS bridge accepts up to 4,096 UTF-8 bytes per string argument and up to 16,384 bytes for a newline-delimited list. The page accepts 120 Unicode scalars per typed field, up to 30 nonempty rows, and preserves up to 600 scalars when feeding a conversion result back into the opposite direction. These are demo limits. The native package applies its own [eligibility rules for typo suggestions](docs/API.md#ranked-search).
 
-The Unicode test compares every modern syllable with the browser runtime's normalization data and runs 3,000 deterministic mixed searches. Set `UNICODE_SEED` to replay another sequence. The snippet test compiles and runs the introductory example, code generated in both languages and the Korean guide fragments.
+The Unicode test compares every modern syllable with the browser runtime's normalization data and runs 3,000 deterministic mixed searches. Set `UNICODE_SEED` to replay another sequence. The smart search tests exercise 41,230 typing stages in both precomposed and decomposed form, then compare ranked results to a full sort for all 16 combinations of options. The snippet test compiles and runs the introductory example, code generated in both languages, Korean guide fragments and API examples.
+
+When a matching rule changes, check the prefilter in [ranked_index.blood](src/ranked_index.blood) too. Every hit must pass at least one filter for its own kind or a higher-ranked kind. The [index tests](src/ranked_index_tests.blood) check this invariant and compare the indexed results with the direct search. The [large-list harness](bench/large/README.md) repeats the comparison on deterministic labels.
 
 ### Optional browser tests
 

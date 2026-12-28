@@ -1,5 +1,6 @@
 // Compile the same package as the native examples. Only the bridge exports a C ABI.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,10 +38,17 @@ try {
   const html = readFileSync(join(root, 'web/index.html'), 'utf8');
   const page = html.replace('href="./mark.svg"', `href="data:image/svg+xml;base64,${icon}"`);
   if (page === html) throw new Error('No favicon link found in the playground.');
-  writeFileSync(join(output, 'index.html'), page);
   for (const name of ['mark.svg', 'wordmark.svg', 'assembly.svg', 'share.png', 'style.css', 'app.mjs', 'engine.mjs']) {
     cpSync(join(root, 'web', name), join(output, name));
   }
+  // Tie the browser code and the wasm ABI to one cache key across Pages releases.
+  const digest = createHash('sha256');
+  for (const name of ['app.mjs', 'engine.mjs', 'hangul.wasm', 'style.css']) {
+    digest.update(readFileSync(join(output, name)));
+  }
+  const build = digest.digest('hex').slice(0, 16);
+  writeFileSync(join(output, 'index.html'), page.replace(/\.\/(?:app\.mjs|style\.css)"/g,
+    asset => `${asset.slice(0, -1)}?build=${build}"`));
 } finally {
   // Only remove the fresh directory owned by this build.
   if (dirname(stage) === cache && realpathSync(stage) === stage) rmSync(stage, { recursive: true });

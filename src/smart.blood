@@ -1,0 +1,571 @@
+/// Forgiving Hangul search with ranked results, built on the same units as SearchQuery.
+namespace hangul
+
+/// What find may forgive beyond literal text and standalone initials.
+@derive(Copy, Eq, Show)
+pub struct SearchOptions {
+    /// Match a query whose last syllable is still being typed (삭 → 사과, 성 → 서울).
+    pub composing: bool,
+    /// Ignore whitespace in both the query and the text.
+    pub ignore_spaces: bool,
+    /// Retry with the other keyboard layout (gksrmf → 한글).
+    pub keyboard: bool,
+    /// Allow one wrong, missing, extra or swapped two-set keystroke.
+    pub typo: bool
+}
+
+pub fn SearchOptions.live() -> SearchOptions {
+    SearchOptions { composing: true, ignore_spaces: true, keyboard: true, typo: true }
+}
+
+pub fn SearchOptions.strict() -> SearchOptions {
+    SearchOptions { composing: false, ignore_spaces: false, keyboard: false, typo: false }
+}
+
+/// Declaration order is ranking order, best first.
+@derive(Copy, Eq, Ord, Show)
+pub enum MatchKind { Exact, Initial, Spacing, Composing, Keyboard, Typo }
+
+/// `text[start..end]` of the original UTF-8 string, always on whole syllable boundaries.
+@derive(Copy, Eq, Show)
+pub struct SearchHit { pub start: u64, pub end: u64, pub kind: MatchKind }
+
+@derive(Copy, Eq, Show)
+pub struct RankedHit { pub row: u64, pub hit: SearchHit }
+
+priv struct SmartPattern {
+    units: Vec<u32>,
+    // `units` without whitespace when spaces are ignored.
+    tight: Vec<u32>,
+    // `tight` with merged initials split (ㄳ → ㄱㅅ); empty when that changes nothing.
+    expanded: Vec<u32>,
+    // Two-set keys of the last `tight` unit; empty when it is not Hangul.
+    last: Vec<u8>,
+    has_initial: bool
+}
+
+/// A query prepared once and reused across rows.
+pub struct SmartQuery {
+    priv options: SearchOptions,
+    priv typed: SmartPattern,
+    priv layouts: Vec<SmartPattern>,
+    // Two-set keys of the Hangul segment eligible for correction. Empty when ineligible.
+    priv typo_keys: Vec<u8>,
+    priv typo_units: u64,
+    // ASCII letters and digits around that Hangul (갤럭씨 S24), with their spaces: matched literally.
+    priv typo_prefix: Vec<u32>,
+    priv typo_suffix: Vec<u32>
+}
+
+// Typo matching needs enough keys to be meaningful, and its cost grows with the key count.
+priv const TYPO_MIN_KEYS: u64 = 4
+priv const TYPO_MAX_KEYS: u64 = 32
+// Short English words often convert to syllables, so correcting a converted query needs more keys.
+priv const TYPO_MIN_LAYOUT_KEYS: u64 = 5
+
+priv fn is_space(cp: u32) -> bool {
+    if cp > 0x3000 { return false }
+    (cp >= 9 && cp <= 13) || cp == 32 || cp == 0x85 || cp == 0xa0 || cp == 0x1680 ||
+        (cp >= 0x2000 && cp <= 0x200a) || cp == 0x2028 || cp == 0x2029 || cp == 0x202f ||
+        cp == 0x205f || cp == 0x3000
+}
+
+priv fn blank(text: str, from: u64, to: u64) -> bool {
+    let at = from
+    while at < to {
+        let unit = search_unit(text, at)
+        if !is_space(unit.key) { return false }
+        at = unit.end
+    }
+    true
+}
+
+priv fn query_units(query: str, skip_spaces: bool) -> Vec<u32> {
+    let units: Vec<u32> = []
+    let at: u64 = 0
+    while at < query.len() {
+        let unit = search_unit(query, at)
+        if !skip_spaces || !is_space(unit.key) { units.push(query_key(unit.key)) }
+        at = unit.end
+    }
+    move units
+}
+
+priv fn smart_pattern(query: str, options: SearchOptions) -> SmartPattern {
+    let units = query_units(query, false)
+    let tight = query_units(query, options.ignore_spaces)
+    let expanded: Vec<u32> = []
+    if options.composing {
+        let split = expand_initial_clusters(query)
+        if split != query { expanded = query_units(split, options.ignore_spaces) }
+    }
+    let has_initial = false
+    for key in tight { if key >= WILDCARD { has_initial = true } }
+    let last: Vec<u8> = []
+    if options.composing && !tight.is_empty() { push_keys_of(mut last, tight[tight.len() - 1]) }
+    SmartPattern {
+        units: move units, tight: move tight, expanded: move expanded,
+        last: move last, has_initial: has_initial
+    }
+}
+
+// The two-set keys of one syllable or modern jamo, held on the stack; `len` is 0 otherwise.
+@derive(Copy)
+priv struct UnitKeys { bytes: [u8; 6], len: u64 }
+
+priv fn add_jamo(mut keys: UnitKeys, jamo: u32) {
+    if jamo_keys(jamo) is .Some(text) {
+        let bytes: [u8] = text
+        for i in 0u64..bytes.len() { keys.bytes[keys.len] = bytes[i]; keys.len += 1 }
+    }
+}
+
+priv fn unit_keys(unit: u32) -> UnitKeys {
+    let keys = UnitKeys { bytes: [0u8; 6], len: 0 }
+    let cp = unit
+    if cp >= WILDCARD { cp = INITIALS[(cp - WILDCARD).to_u64()] }
+    if split_syllable(cp) is .Some(s) {
+        add_jamo(mut keys, INITIALS[s.initial.to_u64()])
+        add_jamo(mut keys, 0x314f + s.medial)
+        if s.final != 0 { add_jamo(mut keys, FINALS[s.final.to_u64()]) }
+        return keys
+    }
+    if cp >= 0x1100 && cp <= 0x1112 { cp = INITIALS[(cp - 0x1100).to_u64()] }
+    else if cp >= 0x1161 && cp <= 0x1175 { cp = 0x314f + cp - 0x1161 }
+    else if cp >= 0x11a8 && cp <= 0x11c2 { cp = FINALS[(cp - 0x11a7).to_u64()] }
+    add_jamo(mut keys, cp)
+    keys
+}
+
+priv fn push_keys_of(mut out: Vec<u8>, unit: u32) {
+    let keys = unit_keys(unit)
+    for i in 0u64..keys.len { out.push(keys.bytes[i]) }
+}
+
+// The last query unit (`want`) as a keystroke prefix of the text from `at`. It may run into the
+// next syllable, because a typed final consonant moves there when a vowel follows (삭 → 사과).
+priv fn typing_end(text: str, at: u64, want: Vec<u8>, skip_spaces: bool) -> Option<u64> {
+    let pos = at
+    let done: u64 = 0
+    while pos < text.len() {
+        let next = search_unit(text, pos)
+        pos = next.end
+        if skip_spaces && is_space(next.key) { continue }
+        let keys = unit_keys(next.key)
+        if keys.len == 0 { return .None }
+        for i in 0u64..std.num.min(keys.len, want.len() - done) {
+            if keys.bytes[i] != want[done + i] { return .None }
+        }
+        done += keys.len
+        if done >= want.len() { return .Some(next.end) }
+        if !is_syllable(next.key) { return .None }
+    }
+    .None
+}
+
+// A literal initial still matches the same jamo written alone in either form.
+priv fn smart_matches(wanted: u32, actual: u32, loose: bool) -> bool {
+    if wanted < WILDCARD || loose { return unit_matches(wanted, actual) }
+    !is_syllable(actual) && unit_matches(wanted, actual)
+}
+
+// The end of `units` matched from `start`, whose unit is `first`. `loose` lets standalone
+// initials match syllables and `spaces` skips whitespace inside the match.
+priv fn match_at(
+    text: str, first: SearchUnit, units: Vec<u32>, loose: bool, spaces: bool
+) -> Option<u64> {
+    if units.is_empty() || !smart_matches(units[0], first.key, loose) { return .None }
+    let pos = first.end
+    let i: u64 = 1
+    while i < units.len() {
+        if pos >= text.len() { return .None }
+        let unit = search_unit(text, pos)
+        pos = unit.end
+        if spaces && is_space(unit.key) { continue }
+        if !smart_matches(units[i], unit.key, loose) { return .None }
+        i += 1
+    }
+    .Some(pos)
+}
+
+// Like match_at, but the last unit is only partially typed: `want` holds its keys.
+priv fn match_typing(
+    text: str, start: u64, first: SearchUnit, units: Vec<u32>, want: Vec<u8>, spaces: bool
+) -> Option<u64> {
+    if want.is_empty() { return .None }
+    if units.len() == 1 {
+        // Cheap rejection of most syllables before building their keys.
+        if is_syllable(first.key) {
+            let initial = INITIALS[((first.key - 0xac00) / 588).to_u64()]
+            if jamo_keys(initial) is .Some(key) { if key.byte(0) != want[0] { return .None } }
+        }
+        return typing_end(text, start, want, spaces)
+    }
+    if !smart_matches(units[0], first.key, true) { return .None }
+    let pos = first.end
+    let i: u64 = 1
+    while pos < text.len() {
+        let unit = search_unit(text, pos)
+        if spaces && is_space(unit.key) { pos = unit.end; continue }
+        if i + 1 == units.len() { return typing_end(text, pos, want, spaces) }
+        if !smart_matches(units[i], unit.key, true) { return .None }
+        pos = unit.end
+        i += 1
+    }
+    .None
+}
+
+// One scan over the row for the literal, initial, spacing and composing kinds up to `max`. After
+// a hit only better kinds are still tried, so the result is the best kind at its earliest start.
+// Scanning does not allocate. Like SearchQuery.find, it costs O(text units * query units).
+priv fn find_pattern(
+    text: str, p: SmartPattern, options: SearchOptions, max: MatchKind, layout: bool
+) -> Option<SearchHit> {
+    if p.tight.is_empty() { return .None }
+    let spaces = options.ignore_spaces
+    let best: Option<SearchHit> = .None
+    // Kinds at or above `bound` can no longer change the result.
+    let bound: u8 = match max { .Exact => 1, .Initial => 2, .Spacing => 3, _ => 4 }
+    let start: u64 = 0
+    while start < text.len() {
+        let first = search_unit(text, start)
+        if match_at(text, first, p.units, false, false) is .Some(end) {
+            return .Some(SearchHit { start: start, end: end, kind: .Exact })
+        }
+        if bound > 1 && p.has_initial {
+            if match_at(text, first, p.units, true, false) is .Some(end) {
+                best = .Some(SearchHit { start: start, end: end, kind: .Initial })
+                bound = 1
+            }
+        }
+        // Only Exact and Initial matches may begin with ignored whitespace.
+        if !spaces || !is_space(first.key) {
+            if bound > 2 && spaces {
+                if match_at(text, first, p.tight, true, true) is .Some(end) {
+                    best = .Some(SearchHit { start: start, end: end, kind: .Spacing })
+                    bound = 2
+                }
+            }
+            if bound > 3 && options.composing {
+                let end = match_typing(text, start, first, p.tight, p.last, spaces)
+                if end.is_none() { end = match_at(text, first, p.expanded, true, spaces) }
+                if end is .Some(found) {
+                    best = .Some(SearchHit { start: start, end: found, kind: .Composing })
+                    bound = 3
+                }
+            }
+        }
+        // Layout suggestions all have one public kind. Keep the earliest span even if
+        // a later occurrence would use fewer corrections within that layout.
+        if layout && best.is_some() { return best }
+        start = first.end
+    }
+    best
+}
+
+// Whether the first `n` keys of `a` are exactly one edit or adjacent swap away from `b`. Equal keys
+// grouped into other syllables (안ㅈ, 앉) are not a typo.
+priv fn one_edit(a: [u8; 40], n: u64, b: Vec<u8>) -> bool {
+    let m = b.len()
+    if n > m + 1 || m > n + 1 { return false }
+    let i: u64 = 0
+    while i < n && i < m && a[i] == b[i] { i += 1 }
+    if i == n || i == m { return n != m }
+    // Skip the differing key on the longer side, both sides, or a swapped pair.
+    let ai = if n >= m { i + 1 } else { i }
+    let bi = if m >= n { i + 1 } else { i }
+    if same_tail(a, n, ai, b, bi) { return true }
+    n == m && i + 1 < n && a[i] == b[i + 1] && a[i + 1] == b[i] && same_tail(a, n, i + 2, b, i + 2)
+}
+
+priv fn same_tail(a: [u8; 40], n: u64, ai: u64, b: Vec<u8>, bi: u64) -> bool {
+    if n - ai != b.len() - bi { return false }
+    for k in 0u64..n - ai { if a[ai + k] != b[bi + k] { return false } }
+    true
+}
+
+// A window within one edit of `want` shares one of its first two keys with one of the first two
+// of `want`. This rejects most starts without building a window.
+priv fn can_start(unit: u32, want: Vec<u8>) -> bool {
+    let keys = unit_keys(unit)
+    if keys.len < 2 { return keys.len == 1 }
+    let a = keys.bytes[0]
+    let b = keys.bytes[1]
+    a == want[0] || b == want[1] || a == want[1] || b == want[0]
+}
+
+// The end of `units` found literally at `at`, skipping whitespace before each one when `spaces`.
+priv fn literal_end(text: str, at: u64, units: Vec<u32>, spaces: bool) -> Option<u64> {
+    let pos = at
+    let i: u64 = 0
+    while i < units.len() {
+        if pos >= text.len() { return .None }
+        let unit = search_unit(text, pos)
+        pos = unit.end
+        if spaces && is_space(unit.key) { continue }
+        if unit.key != units[i] { return .None }
+        i += 1
+    }
+    .Some(pos)
+}
+
+// The end of the best match starting at `start`: the literal prefix, a window of whole syllables one
+// keystroke away from the query, then the literal suffix. Prefer an end reaching the end of the
+// text, then a window as long as the query. `got` is scratch space for the window's keys.
+priv fn typo_at(
+    text: str, start: u64, first: SearchUnit, query: SmartQuery, mut got: [u8; 40]
+) -> Option<u64> {
+    let spaces = query.options.ignore_spaces
+    if spaces && is_space(first.key) { return .None }
+    let pos = start
+    let head = first
+    if !query.typo_prefix.is_empty() {
+        let .Some(after) = literal_end(text, start, query.typo_prefix, spaces) else { return .None }
+        pos = after
+        while pos < text.len() {
+            head = search_unit(text, pos)
+            if !spaces || !is_space(head.key) { break }
+            pos = head.end
+        }
+        if pos >= text.len() { return .None }
+    }
+    if !can_start(head.key, query.typo_keys) { return .None }
+    let n = query.typo_keys.len()
+    let filled: u64 = 0
+    let count: u64 = 0
+    let best: u64 = 0
+    let end: u64 = 0
+    while pos < text.len() {
+        let unit = search_unit(text, pos)
+        if spaces && is_space(unit.key) { pos = unit.end; continue }
+        let keys = unit_keys(unit.key)
+        if keys.len == 0 || filled + keys.len > n + 1 { break }
+        for i in 0u64..keys.len { got[filled] = keys.bytes[i]; filled += 1 }
+        pos = unit.end
+        count += 1
+        // A query of several syllables must not shrink into one (나라, 날).
+        if (count >= 2 || query.typo_units < 2) && one_edit(got, filled, query.typo_keys) {
+            if literal_end(text, pos, query.typo_suffix, spaces) is .Some(stop) {
+                let to_end = stop == text.len() || (spaces && blank(text, stop, text.len()))
+                let score: u64 = if to_end { 3 } else if count == query.typo_units { 2 } else { 1 }
+                if score > best { best = score; end = stop }
+            }
+        }
+    }
+    if best > 0 { .Some(end) } else { .None }
+}
+
+// Earliest start of a typo match.
+priv fn typo_hit(text: str, query: SmartQuery) -> Option<SearchHit> {
+    if query.typo_keys.is_empty() { return .None }
+    // Holds up to TYPO_MAX_KEYS + 1 keys plus one more syllable.
+    let got = [0u8; 40]
+    let start: u64 = 0
+    while start < text.len() {
+        let first = search_unit(text, start)
+        if typo_at(text, start, first, query, mut got) is .Some(end) {
+            return .Some(SearchHit { start: start, end: end, kind: .Typo })
+        }
+        start = first.end
+    }
+    .None
+}
+
+// Keystrokes and unit count for typo matching. Requires only syllables and jamo, at least one
+// syllable, and no whitespace unless it is ignored.
+priv fn typo_pattern(units: Vec<u32>, mut keys: Vec<u8>) -> u64 {
+    let syllable = false
+    for unit in units {
+        let before = keys.len()
+        push_keys_of(mut keys, unit)
+        if keys.len() == before || keys.len() > TYPO_MAX_KEYS { keys.clear(); return 0 }
+        if is_syllable(unit) { syllable = true }
+    }
+    if !syllable || keys.len() < TYPO_MIN_KEYS || keys.len() > TYPO_MAX_KEYS { keys.clear(); return 0 }
+    units.len()
+}
+
+priv fn is_ascii_alnum(cp: u32) -> bool {
+    (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+}
+
+// Where the Hangul between the leading and trailing ASCII letters, digits and spaces starts and
+// ends. A side made of spaces alone is not split off, which leaves typo off for it.
+priv fn typo_core(units: Vec<u32>) -> (u64, u64) {
+    let from: u64 = 0
+    let prefix = false
+    while from < units.len() && (is_ascii_alnum(units[from]) || is_space(units[from])) {
+        if is_ascii_alnum(units[from]) { prefix = true }
+        from += 1
+    }
+    let to = units.len()
+    let suffix = false
+    while to > from && (is_ascii_alnum(units[to - 1]) || is_space(units[to - 1])) {
+        if is_ascii_alnum(units[to - 1]) { suffix = true }
+        to -= 1
+    }
+    (if prefix { from } else { 0 }, if suffix { to } else { units.len() })
+}
+
+// `text` as typed with Caps Lock on, when it has three or more ASCII letters, all uppercase.
+priv fn without_caps_lock(text: str) -> Option<str> {
+    let letters: u64 = 0
+    let bytes: [u8] = text
+    for i in 0u64..bytes.len() {
+        let c = bytes[i]
+        if c >= 128 || (c >= 97 && c <= 122) { return .None }
+        if c >= 65 && c <= 90 { letters += 1 }
+    }
+    if letters < 3 { return .None }
+    let out = std.text.Builder.new()
+    for cp: u32 in text.chars() {
+        let _ = out.push_scalar(if cp >= 65 && cp <= 90 { cp + 32 } else { cp })
+    }
+    .Some(out.finish())
+}
+
+priv fn all_ascii(text: str) -> bool {
+    let bytes: [u8] = text
+    for i in 0u64..bytes.len() { if bytes[i] >= 128 { return false } }
+    true
+}
+
+/// Literal text is case-sensitive and always preferred; standalone initials work as in
+/// SearchQuery. Keystroke typo matching covers 4 to 32 two-set keys of Hangul, optionally between
+/// ASCII letters and digits that must match exactly, or 5 to 32 keys converted from the other
+/// keyboard layout.
+pub fn SmartQuery.new(query: str, options: SearchOptions) -> SmartQuery {
+    let typed = smart_pattern(query, options)
+    let layouts: Vec<SmartPattern> = []
+    let typo_keys: Vec<u8> = []
+    let typo_units: u64 = 0
+    let typo_prefix: Vec<u32> = []
+    let typo_suffix: Vec<u32> = []
+    if options.typo {
+        let (from, to) = typo_core(typed.tight)
+        typo_units = typo_pattern(typed.tight.slice(from, to), mut typo_keys)
+        if !typo_keys.is_empty() {
+            typo_prefix = typed.tight.slice(0, from)
+            typo_suffix = typed.tight.slice(to, typed.tight.len())
+        }
+    }
+    if options.keyboard {
+        // Korean typed with the Latin layout. ASCII-free queries come back unchanged.
+        let hangul_typed = from_keys(query)
+        if hangul_typed != query {
+            let other = smart_pattern(hangul_typed, options)
+            let syllable = false
+            let complete = true
+            for unit in other.tight {
+                if is_syllable(unit) { syllable = true } else { complete = false }
+            }
+            // Lone jamo only (a, gr, xyz) is more likely Latin text than mistyped Korean.
+            if syllable {
+                // Only a conversion into complete syllables is plausible enough to also correct.
+                if options.typo && typo_keys.is_empty() && complete {
+                    typo_units = typo_pattern(other.tight, mut typo_keys)
+                    if typo_keys.len() < TYPO_MIN_LAYOUT_KEYS { typo_keys.clear() }
+                }
+                layouts.push(move other)
+            }
+        }
+        if without_caps_lock(query) is .Some(lower) {
+            let unlocked = from_keys(lower)
+            if unlocked != hangul_typed {
+                let other = smart_pattern(unlocked, options)
+                let syllable = false
+                for unit in other.tight { if is_syllable(unit) { syllable = true } }
+                if syllable { layouts.push(move other) }
+            }
+        }
+        // Latin typed with the Korean layout (ㅗ디ㅣㅐ → hello).
+        if !all_ascii(query) {
+            let latin = to_keys(query)
+            if latin.len() >= 3 && all_ascii(latin) { layouts.push(smart_pattern(latin, options)) }
+        }
+    }
+    SmartQuery {
+        options: options, typed: move typed, layouts: move layouts,
+        typo_keys: move typo_keys, typo_units: typo_units,
+        typo_prefix: move typo_prefix, typo_suffix: move typo_suffix
+    }
+}
+
+/// Best match: the first kind in MatchKind order that matches, at its earliest position.
+/// An empty query (or only whitespace while spaces are ignored) returns None.
+pub fn SmartQuery.find(query: SmartQuery, text: str) -> Option<SearchHit> {
+    find_upto(text, query, .Typo)
+}
+
+// `find` restricted to kinds up to `max`; a row whose best kind is worse returns None.
+priv fn find_upto(text: str, query: SmartQuery, max: MatchKind) -> Option<SearchHit> {
+    if query.typed.tight.is_empty() { return .None }
+    if find_pattern(text, query.typed, query.options, max, false) is .Some(hit) { return .Some(hit) }
+    if max < .Keyboard { return .None }
+    // Every layout ranks the same, so the earliest one in the text wins.
+    let best: Option<SearchHit> = .None
+    for layout in query.layouts {
+        if find_pattern(text, layout, query.options, .Typo, true) is .Some(hit) {
+            if hit.start == 0 { return .Some(SearchHit { start: 0, end: hit.end, kind: .Keyboard }) }
+            let earlier = if best is .Some(found) { hit.start < found.start } else { true }
+            if earlier { best = .Some(SearchHit { start: hit.start, end: hit.end, kind: .Keyboard }) }
+        }
+    }
+    if best.is_some() { return best }
+    if max < .Typo { return .None }
+    typo_hit(text, query)
+}
+
+priv fn better_kind(kind: MatchKind) -> MatchKind {
+    match kind {
+        .Exact | .Initial => .Exact, .Spacing => .Initial, .Composing => .Spacing,
+        .Keyboard => .Composing, .Typo => .Keyboard
+    }
+}
+
+// Field order is the ranking.
+@derive(Copy, Eq, Ord)
+priv struct SmartRank { kind: MatchKind, place: u8, start: u64, row: u64, end: u64 }
+
+// Both top paths must agree on how ignored whitespace affects whole rows and prefixes.
+priv fn smart_rank(text: str, row: u64, hit: SearchHit, spaces: bool) -> SmartRank {
+    let head = hit.start == 0 || (spaces && blank(text, 0, hit.start))
+    let tail = hit.end == text.len() || (spaces && blank(text, hit.end, text.len()))
+    let place: u8 = if head && tail { 0 } else if head { 1 } else { 2 }
+    SmartRank { kind: hit.kind, place: place, start: hit.start, row: row, end: hit.end }
+}
+
+/// The best `limit` rows: by kind, then whole row, prefix, earliest position and row number.
+/// Duplicate rows are reported separately.
+pub fn SmartQuery.top(query: SmartQuery, rows: Vec<str>, limit: u64) -> Vec<RankedHit> {
+    let out: Vec<RankedHit> = []
+    if limit == 0 || query.typed.tight.is_empty() { return move out }
+    // A max-heap holding the best rows so far, with the worst of them on top.
+    let heap = std.BinaryHeap.new<SmartRank>()
+    let spaces = query.options.ignore_spaces
+    // The worst kind a later row may still enter with.
+    let max: MatchKind = .Typo
+    for row in 0u64..rows.len() {
+        if find_upto(rows[row], query, max) is .Some(hit) {
+            let rank = smart_rank(rows[row], row, hit, spaces)
+            if heap.len() < limit { heap.push(rank) }
+            else if heap.peek_cloned() is .Some(worst) {
+                if rank < worst { let _ = heap.replace_top(rank) }
+            }
+            if heap.len() == limit {
+                if heap.peek_cloned() is .Some(worst) {
+                    // A later row of the same kind still wins by place or an earlier start.
+                    max = worst.kind
+                    if worst.place == 0 && worst.start == 0 {
+                        if worst.kind == .Exact { break }
+                        max = better_kind(worst.kind)
+                    }
+                }
+            }
+        }
+    }
+    for r in heap.into_sorted_vec() {
+        out.push(RankedHit { row: r.row, hit: SearchHit { start: r.start, end: r.end, kind: r.kind } })
+    }
+    move out
+}

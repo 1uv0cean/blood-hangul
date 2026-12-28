@@ -1,0 +1,47 @@
+namespace hangul_bench
+
+// Use the same labels for find, top and repeated top. Prepare outside the timed loop.
+priv fn smart_inputs() -> Vec<hangul.SmartQuery> {
+    let live = hangul.SearchOptions.live()
+    [hangul.SmartQuery.new("한가", live), hangul.SmartQuery.new("도서괸", live)]
+}
+
+pub fn bench_smart_prepared(mut b: std.perf.Bencher) -> u64 {
+    let rows = scale_rows()
+    let queries = smart_inputs()
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        for row in rows {
+            if queries[i].find(row) is .Some(hit) {
+                sum = sum.wrapping_add((hit.start + hit.end).black_box())
+            }
+        }
+    }
+    sum
+}
+
+pub fn bench_smart_top10(mut b: std.perf.Bencher) -> u64 {
+    let rows = scale_rows()
+    let queries = smart_inputs()
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add(queries[i].top(rows, 10).len().black_box())
+    }
+    sum
+}
+
+pub fn bench_smart_index_top10(mut b: std.perf.Bencher) -> u64 {
+    let index = hangul.SmartIndex.new(scale_rows())
+    let queries = smart_inputs()
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add(index.top(queries[i], 10).len().black_box())
+    }
+    sum
+}

@@ -4,11 +4,11 @@ const LIMIT = 120; // Unicode scalars per input or row.
 const MAX_ROWS = 30;
 const KINDS = [['topic', 'Topic', '은/는'], ['subject', 'Subject', '이/가'], ['object', 'Object', '을/를'], ['and', 'And', '과/와'], ['direction', 'Direction', '으로/로']];
 // The last row is written as conjoining jamo (U+11xx) so the byte range differs from what the eye counts.
-const SAMPLE_ROWS = ['한글 교실', '한국어 사전', '환경 보고서', '감사 인사', '서울역', '😀\u1109\u1165\u110b\u116e\u11af 노트'];
+const SAMPLE_ROWS = ['한글 교실', '한국어 사전', '환경 보고서', '감사 인사', '서울역', '사과', '😀\u1109\u1165\u110b\u116e\u11af 노트'];
 
 const EN = {
   docTitle: 'blood-hangul playground: Korean text in Blood',
-  description: 'Run Hangul initial search, particle selection, two-set keyboard and jamo conversion from the Blood library in your browser. Your text stays in your browser.',
+  description: 'Try ranked Hangul search as you type, keyboard correction, particles and jamo conversion in Blood. Your text stays in your browser.',
   navLabel: 'Documentation and language', tabsLabel: 'Features', guide: 'README',
   title: 'Korean text processing in pure Blood',
   lead: 'Your text stays in this browser.',
@@ -16,7 +16,11 @@ const EN = {
   engineError: 'Could not load the Blood engine. Check your connection and try again.', retry: 'Try again',
   tabSearch: 'Search', tabParticle: 'Particles', tabKeys: 'Keyboard', tabJamo: 'Jamo',
   searchLabel: 'Query',
-  searchHelp: 'Mix initials and exact syllables in the same query. Up to 120 characters.',
+  searchMode: 'Search mode', smart: 'Smart search', legacy: 'Classic',
+  advanced: 'Advanced options', optComposing: 'Half-typed syllables', optSpaces: 'Ignore spaces',
+  optKeyboard: 'Korean/English layout', optTypo: 'One-key typo',
+  typoLimit: 'One edit is allowed in 4–32 Korean keystrokes, or 5–32 after a layout correction. Letters and digits around the Korean text must match.',
+  listCode: 'Code for the whole list (top)',
   examples: 'Examples', copyResult: 'Copy result', editRows: 'Edit the searched text',
   rowsLabel: 'One item per line. Up to 30 lines, 120 characters each.', resetRows: 'Restore the sample list',
   wordLabel: 'Word to attach a particle to',
@@ -37,8 +41,14 @@ const TEXT = {
     loading: 'Blood 엔진을 불러오는 중입니다.', failed: '엔진이 없어 실행할 수 없습니다.',
     count: (n, m) => `${n}개 항목 중 ${m}개 일치`,
     emptyQuery: '검색어를 입력하면 일치하는 항목이 여기에 나타납니다.',
-    noHits: '일치하는 항목이 없습니다. 예제 검색어를 누르거나 검색 대상을 편집해 보세요.',
+    noHits: '일치하는 항목이 없습니다. 기존 방식은 입력 중인 글자나 오타를 찾지 않습니다. 스마트 검색으로 바꾸거나 검색 대상을 편집해 보세요.',
     noRows: '검색 대상이 비어 있습니다. 아래에서 문장을 추가하세요.',
+    badge: { exact: '정확히 일치', initial: '초성', spacing: '띄어쓰기 무시', composing: '입력 중', keyboard: '영문 자판', latin: '한글 자판', typo: '오타 1타' },
+    help: {
+      smart: '한그, gksrmf, 한굴을 차례로 검색해 보세요. 결과마다 일치한 이유가 표시됩니다. 최대 120자.',
+      legacy: 'find_match: 초성과 완성된 글자만 섞어 검색합니다. 최대 120자.',
+    },
+    noSmartHits: '일치하는 항목이 없습니다. 초성만 입력하거나 고급 옵션을 바꿔 보세요.',
     bytes: 'UTF-8 바이트', initialsOf: '초성', conjoined: '결합형 자모 원문',
     cut: n => `${n}자를 넘는 입력은 잘랐습니다.`,
     useExpanded: text => `‘${text}’ 초성으로 검색`,
@@ -51,19 +61,26 @@ const TEXT = {
     copied: '복사했습니다.', nothing: '복사할 결과가 없습니다.',
     otherLang: 'EN',
     explain: {
+      smart: 'SmartQuery는 검색어를 한 번 준비합니다. 한 문장에서 원문 위치와 일치 이유를 찾을 때는 find를, 목록을 순위대로 보여 줄 때는 top을 쓰세요.',
       search: 'find_match는 가장 앞의 일치 하나를 원문 UTF-8 바이트 범위로 돌려줍니다. 그 범위로 원문을 잘라 바로 강조할 수 있습니다. 검색어가 비었거나 일치가 없으면 None입니다.',
       particle: 'with_particle은 원문에 조사를 붙여 Option<str>로 돌려줍니다. ㄹ 받침은 서울로처럼 로를 고르고, 발음을 알 수 없으면 None입니다.',
       keys: 'from_keys와 to_keys는 두벌식 자판 배열을 따릅니다. 영어 의도는 추측하지 않으며, 임의의 혼합 문자열은 왕복 변환이 보장되지 않습니다.',
       jamo: 'decompose와 compose는 호환형과 결합형을 구분합니다. initials는 음절마다 초성 하나를 남기고 다른 글자는 보존합니다.',
     },
-    comment: { none: '일치하면 원문의 그 구간이 출력됩니다.', unknown: '발음을 알 수 없으면 None입니다.' },
+    comment: { list: '일치한 구간을 화면 목록과 같은 순서로 출력합니다.', none: '일치하면 원문의 그 구간이 출력됩니다.', unknown: '발음을 알 수 없으면 None입니다.' },
   },
   en: {
     loading: 'Loading the Blood engine.', failed: 'Cannot run without the engine.',
     count: (n, m) => `${m} of ${n} items match`,
     emptyQuery: 'Type a query to see matching items here.',
-    noHits: 'No item matches. Try an example query or edit the searched text.',
+    noHits: 'No item matches. Classic search skips half-typed syllables and typos. Switch to smart search or edit the searched text.',
     noRows: 'There is nothing to search. Add a line below.',
+    badge: { exact: 'Exact', initial: 'Initials', spacing: 'Spaces ignored', composing: 'Still typing', keyboard: 'English layout', latin: 'Korean layout', typo: '1-key typo' },
+    help: {
+      smart: 'Try 한그, gksrmf or 한굴. Each result shows why it matched. Up to 120 characters.',
+      legacy: 'find_match: initials and exact syllables only. Up to 120 characters.',
+    },
+    noSmartHits: 'No item matches. Try just the initials or change the advanced options.',
     bytes: 'UTF-8 bytes', initialsOf: 'initials', conjoined: 'stored as conjoining jamo',
     cut: n => `Input beyond ${n} characters was cut.`,
     useExpanded: text => `Search for the initials “${text}”`,
@@ -76,12 +93,13 @@ const TEXT = {
     copied: 'Copied.', nothing: 'There is no result to copy.',
     otherLang: '한국어',
     explain: {
+      smart: 'Prepare a SmartQuery once. Use find for the byte range and match reason in one label, or top for a ranked list.',
       search: 'find_match returns the earliest match as a byte range in the original UTF-8 text, so you can slice and highlight it directly. An empty query or no match gives None.',
       particle: 'with_particle returns the word plus its particle as Option<str>. A final ㄹ takes 로, as in 서울로. An unknown sound gives None.',
       keys: 'from_keys and to_keys follow the Korean two-set layout. English intent is not guessed, and arbitrary mixed text may not round-trip.',
       jamo: 'decompose and compose keep compatibility and conjoining jamo apart. initials keeps one consonant per syllable and preserves everything else.',
     },
-    comment: { none: 'Prints the matched slice of the original text.', unknown: 'None when the sound is unknown.' },
+    comment: { list: 'Prints each matched slice, ranked like the list on the page.', none: 'Prints the matched slice of the original text.', unknown: 'None when the sound is unknown.' },
   },
 };
 
@@ -92,11 +110,34 @@ export function lit(value) {
     c => named[c] ?? `\\u{${c.codePointAt(0).toString(16)}}`)}"`;
 }
 
+// JS option name -> field of hangul.SearchOptions.
+const FIELDS = { composing: 'composing', ignoreSpaces: 'ignore_spaces', keyboard: 'keyboard', typo: 'typo' };
+
+// Smart search over one string (find), or over the whole list in ranked order (top) when `s.rows` is set.
+function smartSearch(s, note) {
+  const on = Object.keys(FIELDS).map(name => s.options?.[name] ?? true);
+  const options = on.every(Boolean) ? 'hangul.SearchOptions.live()'
+    : !on.some(Boolean) ? 'hangul.SearchOptions.strict()'
+    : `hangul.SearchOptions { ${Object.values(FIELDS).map((field, i) => `${field}: ${on[i]}`).join(', ')} }`;
+  const query = `let query = hangul.SmartQuery.new(${lit(s.query)}, ${options})`;
+  if (!s.rows) {
+    return [`// ${note.none}`, `let text = ${lit(s.text)}`, query,
+      'if query.find(text) is .Some(hit) {', '    let _ = dbg(text[hit.start..hit.end].clone())', '}'];
+  }
+  const rows = s.rows.length
+    ? ['let rows: Vec<str> = [', ...s.rows.map((row, i) => `    ${lit(row)}${i < s.rows.length - 1 ? ',' : ''}`), ']']
+    : ['let rows: Vec<str> = []'];
+  return [`// ${note.list}`, ...rows, query, 'for ranked in query.top(rows, 30) {',
+    '    let _ = dbg(rows[ranked.row][ranked.hit.start..ranked.hit.end].clone())', '}'];
+}
+
 export function snippet(tab, s, lang = 'ko') {
   const note = TEXT[lang].comment;
   const body = {
-    search: () => [`// ${note.none}`, `let text = ${lit(s.text)}`,
-      `if hangul.find_match(text, ${lit(s.query)}) is .Some(m) {`, '    let _ = dbg(text[m.start..m.end].clone())', '}'],
+    search: () => s.smart
+      ? smartSearch(s, note)
+      : [`// ${note.none}`, `let text = ${lit(s.text)}`,
+        `if hangul.find_match(text, ${lit(s.query)}) is .Some(m) {`, '    let _ = dbg(text[m.start..m.end].clone())', '}'],
     particle: () => [`let word = ${lit(s.word)}`, `// ${note.unknown}`,
       ...KINDS.map(([, variant]) => `let _ = dbg(hangul.with_particle(word, .${variant}))`)],
     keys: () => [`let _ = dbg(hangul.${s.dir}_keys(${lit(s.input)}))`],
@@ -139,10 +180,14 @@ function boot() {
   let engine = null;
   let status = 'loading';
   let tab = 'search';
+  let searchMode = 'smart';
   let dir = 'from';
   let op = 'decompose';
   let style = 'compatibility';
   const copies = { search: '', particle: '', keys: '', jamo: '' };
+  // What the list shows, so the code panel does not search a second time.
+  let shown = { query: '', rows: [], hits: [] };
+  const options = () => Object.fromEntries(all('[data-option]').map(box => [box.dataset.option, box.checked]));
   const t = () => TEXT[lang];
 
   $('rows').value = SAMPLE_ROWS.join('\n');
@@ -162,7 +207,20 @@ function boot() {
     const node = el('span', 'text');
     const match = cut(range.start, range.end);
     node.append(cut(0, range.start), el('mark', match.length > 6 ? 'long' : '', match), cut(range.end));
-    return node;
+    return { node, match };
+  }
+
+  // [row, hit] pairs: smart hits in SmartQuery.top order, classic hits in row order.
+  function search(rows, query) {
+    if (searchMode === 'smart') return engine.top(rows, query, options()).map(hit => [rows[hit.row], hit]);
+    return rows.map(row => [row, engine.find(row, query)]).filter(([, range]) => range);
+  }
+
+  function badge(kind, query, match) {
+    if (kind !== 'keyboard') return el('span', 'badge', t().badge[kind]);
+    // Use the actual hit, including Caps Lock and partially typed queries, without a second search.
+    const toHangul = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/.test(match);
+    return el('span', 'badge', `${t().badge[toHangul ? 'keyboard' : 'latin']} ${query} → ${match}`);
   }
 
   function renderSearch() {
@@ -170,22 +228,24 @@ function boot() {
     const rows = searchRows();
     const expanded = engine.expandInitialClusters(query);
     const suggestion = $('expand-clusters');
-    suggestion.hidden = expanded === query;
+    // Smart search already splits a merged cluster (ㄳ → ㄱㅅ) while composing.
+    suggestion.hidden = searchMode === 'smart' || expanded === query;
     suggestion.textContent = suggestion.hidden ? '' : t().useExpanded(expanded);
-    const hits = [];
-    for (const row of rows) {
-      const range = engine.find(row, query);
-      if (range) hits.push([row, range]);
-    }
+    const hits = search(rows, query);
+    shown = { query, rows, hits };
     $('count').textContent = query ? t().count(rows.length, hits.length) : '';
     $('hits').replaceChildren(...hits.map(([row, range]) => {
       const item = el('li');
       const conjoined = /[\u1100-\u11ff]/.test(row) ? `, ${t().conjoined}` : '';
-      item.append(highlighted(row, range), el('span', 'range', `${t().bytes} [${range.start}, ${range.end})`),
-        el('span', 'meta', `${t().initialsOf} ${engine.initials(row)}${conjoined}`));
+      const meta = el('span', 'meta');
+      const { node, match } = highlighted(row, range);
+      if (range.kind) meta.append(badge(range.kind, query, match));
+      const label = range.kind === 'initial' ? '' : t().initialsOf + ' ';
+      meta.append(`${label}${engine.initials(row)}${conjoined}`);
+      item.append(node, el('span', 'range', `${t().bytes} [${range.start}, ${range.end})`), meta);
       return item;
     }));
-    if (!hits.length) $('hits').append(el('li', 'empty', !rows.length ? t().noRows : query ? t().noHits : t().emptyQuery));
+    if (!hits.length) $('hits').append(el('li', 'empty', !rows.length ? t().noRows : !query ? t().emptyQuery : searchMode === 'smart' ? t().noSmartHits : t().noHits));
     copies.search = hits.map(([row]) => row).join('\n');
   }
 
@@ -232,9 +292,10 @@ function boot() {
     let state;
     if (tab === 'search') {
       // The snippet searches one string: the first row that matches, else the first row.
-      const query = read('q');
-      const rows = searchRows();
-      state = { query, text: (engine && rows.find(row => engine.find(row, query))) ?? rows[0] ?? '' };
+      // Without an engine there is no list yet.
+      const { query, rows, hits } = engine ? shown : { query: read('q'), rows: searchRows(), hits: [] };
+      state = { smart: searchMode === 'smart', query, options: options(), text: hits[0]?.[0] ?? rows[0] ?? '' };
+      if (state.smart && $('list-code').checked) state.rows = rows;
     } else if (tab === 'particle') state = { word: read('word') };
     else if (tab === 'keys') state = { dir, input: read('keys') };
     else state = { op, style, input: read('jamo') };
@@ -243,16 +304,19 @@ function boot() {
     const lines = snippet(tab, state, lang).match(/[^\n]*\n/g);
     $('snippet').replaceChildren(...lines.map(line => {
       const node = el('span', line.startsWith('        ') ? 'line deep' : line.startsWith(' ') ? 'line indent' : 'line');
-      const parts = line.split(/("(?:\\.|[^"\\])*"|\/\/[^\n]*|\b(?:namespace|pub|fn|let|if|is)\b)/);
+      const parts = line.split(/("(?:\\.|[^"\\])*"|\/\/[^\n]*|\b(?:namespace|pub|fn|let|if|is|for|in)\b)/);
       node.append(...parts.map((part, i) =>
         i % 2 ? el('span', part[0] === '"' ? 't-str' : part[0] === '/' ? 't-com' : 't-key', part) : part));
       return node;
     }));
-    $('explain').textContent = t().explain[tab];
+    $('explain').textContent = t().explain[tab === 'search' && searchMode === 'smart' ? 'smart' : tab];
     $('copy-install').title = $('copy-install').textContent.trim();
   }
 
   function render() {
+    $('q-help').textContent = t().help[searchMode];
+    $('advanced').hidden = searchMode !== 'smart';
+    $('list-code-label').hidden = tab !== 'search' || searchMode !== 'smart';
     for (const button of all('.chips button')) {
       const id = button.closest('section').querySelector('input').id;
       const sameMode = id === 'keys' ? dir === button.dataset.mode
@@ -292,9 +356,16 @@ function boot() {
     $('engine-error').hidden = true;
     render();
     try {
-      // A failed module import stays cached for its URL, so a retry needs a new one.
-      const { createEngine } = await import(attempt++ ? `./engine.mjs?retry=${attempt}` : './engine.mjs');
-      const response = await fetch(new URL('./hangul.wasm', import.meta.url));
+      // A failed module import stays cached for its URL. Refresh both halves on retry.
+      const build = new URL(import.meta.url).searchParams.get('build');
+      const assets = ['./engine.mjs', './hangul.wasm'].map(name => new URL(name, import.meta.url));
+      for (const url of assets) {
+        if (build) url.searchParams.set('build', build);
+        if (attempt) url.searchParams.set('retry', attempt);
+      }
+      attempt++;
+      const { createEngine } = await import(assets[0].href);
+      const response = await fetch(assets[1]);
       if (!response.ok) throw new Error(`hangul.wasm: HTTP ${response.status}`);
       engine = await createEngine(await response.arrayBuffer());
     } catch (error) {
@@ -356,7 +427,8 @@ function boot() {
     input.value = next;
     toast(t().cut(cap));
   }
-  for (const input of all('input')) {
+  for (const box of all('input[type=checkbox]')) box.addEventListener('change', render);
+  for (const input of all('input:not([type=checkbox])')) {
     input.addEventListener('input', event => {
       if (!event.isComposing) enforceLimit(input);
       render();
@@ -399,6 +471,13 @@ function boot() {
       if (button.dataset.value === dir) return;
       if (engine && !useResult('keys', copies.keys)) return;
       setDir(button.dataset.value);
+      render();
+    });
+  }
+  for (const button of $('search-mode').children) {
+    button.addEventListener('click', () => {
+      searchMode = button.dataset.value;
+      press('search-mode', searchMode);
       render();
     });
   }

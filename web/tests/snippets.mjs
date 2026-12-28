@@ -13,7 +13,9 @@ const examples = name => [...readFileSync(join(root, name), 'utf8').replace(/\r\
   .matchAll(/^```blood\n([\s\S]*?)^```$/gm)].map(match => match[1]);
 
 const [readme] = examples('README.md');
-const [korean, ...fragments] = examples('docs/USAGE.ko.md');
+const [korean, ...guide] = examples('docs/USAGE.ko.md');
+const api = examples('docs/API.md');
+const fragments = [...guide, ...api];
 assert.ok(readme, 'README.md has no blood example');
 assert.equal(korean, readme, 'The first example differs between README.md and docs/USAGE.ko.md');
 
@@ -34,6 +36,34 @@ const search = (text, query, hit) => add('search', { text, query }, hit === null
 search(`😀${odd}${nfd} 교실`, 'ㅎㄱ', nfd); // the slice keeps the original conjoining bytes
 search(`앞${odd}${nfd} 뒤`, `${odd}한글`, `${odd}${nfd}`); // a query that needs every escape
 search('한국어', '한글', null);
+const smart = (text, query, hit) => add('search', { smart: true, text, query }, hit === null ? [] : [literal(hit)],
+  [`if hangul.SmartQuery.new(${literal(query)}, hangul.SearchOptions.live()).find(${literal(text)}) is .Some(_) { ${
+    hit === null ? 'assert false' : ''} } ${hit === null ? '' : 'else { assert false }'}`]);
+smart(`😀${odd}${nfd} 교실`, 'ㅎㄱ', nfd);
+smart('한글 교실', '한그', '한글');
+smart('사과', '삭', '사과');
+smart('서울역', '서울 역', '서울역');
+smart('한글', 'gksrmf', '한글');
+smart('한글', '한굴', '한글');
+smart('갤럭시 S24', '갤럭씨 S24', '갤럭시 S24');
+smart('한글', 'GKSRMF', '한글');
+smart('날씨', '나라', null);
+smart('한국어', '', null);
+// Turning off the one option a match depends on removes it; the others stay on.
+for (const [option, text, query] of [['composing', '사과', '삭'], ['ignoreSpaces', '서울역', '서울 역'],
+  ['keyboard', '한글', 'gksrmf'], ['typo', '한글', '한굴']]) {
+  add('search', { smart: true, options: { [option]: false }, text, query }, [],
+    [`if hangul.SmartQuery.new(${literal(query)}, hangul.SearchOptions.live()).find(${literal(text)}) is .Some(_) { } else { assert false }`]);
+}
+const strict = { composing: false, ignoreSpaces: false, keyboard: false, typo: false };
+add('search', { smart: true, options: strict, text: '한글', query: '한' }, [literal('한')],
+  ['assert hangul.SmartQuery.new("한", hangul.SearchOptions.strict()).find("한글") != .None']);
+// The list code must print the slices in the order the page shows them.
+const list = (rows, query, expected) => cases.push({ tab: 'search', state: { smart: true, rows, query }, list: expected });
+list(['한글 교실', '한국어 사전', '환경 보고서', '감사 인사', '서울역', '사과', `😀${nfd} 노트`], 'ㅎㄱ', ['한글', '한국', '환경', nfd]);
+// Whole row, then prefix, then substring: the reverse of row order.
+list([`${odd} 한국`, '한글 교실', '한결'], '한ㄱ', ['한결', '한글', '한국']);
+list([], '한', []);
 add('particle', { word: `${odd}서울` }, ['은', '이', '을', '과', '로'].map(p => some(`${odd}서울${p}`)));
 add('particle', { word: `${odd}부산` }, ['은', '이', '을', '과', '으로'].map(p => some(`${odd}부산${p}`)));
 add('particle', { word: `${nfd}"$\\\n😀` }, Array(5).fill('.None'));
@@ -49,9 +79,22 @@ add('jamo', { op: 'initials', input: `대한민국${odd}${nfd}` }, [literal(`ㄷ
 const sources = {};
 const calls = [];
 for (const lang of ['ko', 'en']) {
-  for (const [i, { tab, state, expected, extra }] of cases.entries()) {
+  for (const [i, { tab, state, expected, extra, list }] of cases.entries()) {
     const name = `case_${lang}_${i}`;
     let seen = 0;
+    if (list) {
+      // Collect what the loop prints, then compare the whole ranked sequence.
+      const code = snippet(tab, state, lang)
+        .replace('    for ranked', '    let printed: Vec<str> = []\n    for ranked')
+        .replace(/let _ = dbg\((.*)\)$/m, 'printed.push($1)')
+        .replace('pub fn main() {', `pub fn ${name}() {`)
+        .replace(/\}\n$/, [`assert printed.len() == ${list.length}`,
+          ...list.map((hit, j) => `assert printed[${j}] == ${literal(hit)}`)].map(line => `    ${line}\n`).join('') + '}\n');
+      assert.ok(code.includes('query.top(rows, 30)') && code.includes('printed.push('), `${name}: unexpected list snippet`);
+      sources[`${name}.blood`] = code;
+      calls.push(name);
+      continue;
+    }
     const code = snippet(tab, state, lang).replace(/^( *)let _ = dbg\((.*)\)$/gm, (line, indent, expression) => {
       const value = expected[seen++];
       // A search without a match still has its dbg() line, which must never run.
@@ -106,7 +149,7 @@ try {
   const output = run('readme', { 'main.blood': readme });
   assert.match(output, /한글[\s\S]*한국/, `Unexpected output from the README example\n${output}`);
   run('snippets', sources);
-  console.log(`ok: README example, ${cases.length * 2} playground snippets, ${fragments.length} guide fragments`);
+  console.log(`ok: README example, ${cases.length * 2} playground snippets, ${guide.length} guide fragments, ${api.length} API examples`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

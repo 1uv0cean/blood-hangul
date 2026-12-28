@@ -49,10 +49,17 @@ async function check(browser, url) {
   await $('#hits mark').first().waitFor();
   assert.ok(await page.evaluate(() => [...document.images].every(img => img.complete && img.naturalWidth)));
   assert.deepEqual(await marks(), ['한글', '한국', '환경']);
+  const versioned = new Set(['app.mjs', 'style.css', 'engine.mjs', 'hangul.wasm']);
+  const build = new URL(await $('script[type=module][src]').getAttribute('src'), url).searchParams.get('build');
+  assert.match(build, /^[a-f0-9]{16}$/);
   for (const [method, address] of requests) {
     assert.equal(method, 'GET');
-    assert.ok(address === url || (address.startsWith(url) && assets.has(address.slice(url.length))), address);
+    if (address === url) continue;
+    const name = address.slice(url.length).split('?')[0];
+    assert.ok(address.startsWith(url) && assets.has(name), address);
+    assert.equal(address, url + name + (versioned.has(name) ? '?build=' + build : ''));
   }
+  for (const name of versioned) assert.ok(requests.some(([, target]) => target === url + name + '?build=' + build));
   for (const w of [320, 390, 540, 768, 861, 1024, 1366]) await width(w);
   await page.waitForLoadState('networkidle');
   const loaded = requests.length;
@@ -60,25 +67,116 @@ async function check(browser, url) {
   assert.deepEqual(await marks(), ['한글', '한국']);
   await click('[data-value="한글"]');
   assert.deepEqual(await marks(), ['한글']);
+  // Typing 한글 one key at a time narrows the sample list.
+  for (const [typed, count] of [['ㅎ', 3], ['하', 2], ['한', 2], ['한ㄱ', 2], ['한그', 1], ['한글', 1]]) {
+    await $('#q').fill(typed);
+    assert.equal((await marks()).length, count, typed);
+  }
+  // Every smart example finds its row and says why; classic search misses the same query.
+  for (const [query, first, badge] of [['한그', '한글', '입력 중'], ['삭', '사과', '입력 중'], ['성', '서울', '입력 중'],
+    ['서울 역', '서울역', '띄어쓰기 무시'], ['gksrmf', '한글', '영문 자판 gksrmf → 한글'], ['한굴', '한글', '오타 1타']]) {
+    await click(`.chips[data-for="q"] [data-value="${query}"]`);
+    assert.equal((await marks())[0], first, query);
+    assert.equal(await $('#hits .badge').first().textContent(), badge, query);
+    assert.match(await content('snippet'), /hangul\.SmartQuery\.new/);
+    await click('#search-mode [data-value="legacy"]');
+    assert.deepEqual(await marks(), [], 'classic ' + query);
+    assert.match(await content('snippet'), /hangul\.find_match/);
+    await click('#search-mode [data-value="smart"]');
+  }
+  // Each advanced option is a keyboard-operable checkbox that changes both the list and the code.
+  await $('#advanced summary').press('Enter');
+  for (const [option, field, query] of [['composing', 'composing', '삭'], ['ignoreSpaces', 'ignore_spaces', '서울 역'],
+    ['keyboard', 'keyboard', 'gksrmf'], ['typo', 'typo', '한굴']]) {
+    await $('#q').fill(query);
+    assert.ok((await marks()).length, query);
+    await $(`[data-option="${option}"]`).press('Space');
+    assert.deepEqual(await marks(), [], option + ' off');
+    assert.match(await content('snippet'), new RegExp(`SearchOptions \\{.*${field}: false`));
+    await $(`[data-option="${option}"]`).press('Space');
+    assert.match(await content('snippet'), /SearchOptions\.live\(\)/);
+  }
+  await $('#q').fill('ㅎㄱ');
+  assert.doesNotMatch(await content('snippet'), /\.top\(/);
+  await click('#list-code');
+  assert.match(await content('snippet'), /let rows: Vec<str> = \[[\s\S]*"한국어 사전",[\s\S]*query\.top\(rows, 30\)/);
+  await width(320);
+  await click('#list-code');
+  // Synthetic composition events (not a real IME): intermediate values keep their results and are not rewritten.
+  const compose = (type, value) => $('#q').evaluate((input, [type, value]) => {
+    if (value !== null) input.value = value;
+    input.dispatchEvent(type === 'input'
+      ? new InputEvent('input', { bubbles: true, isComposing: true, data: value })
+      : new CompositionEvent(type, { bubbles: true }));
+  }, [type, value]);
+  await compose('compositionstart', null);
+  for (const [value, count] of [['ㅎ', 3], ['하', 2], ['한', 2], ['한ㄱ', 2], ['한그', 1], ['한글', 1]]) {
+    await compose('input', value);
+    assert.equal((await marks()).length, count, 'composing ' + value);
+    assert.equal(await field('q'), value);
+  }
+  await compose('input', '가'.repeat(121));
+  assert.equal(await field('q'), '가'.repeat(121), 'trimmed during composition');
+  await compose('compositionend', null);
+  assert.equal(await field('q'), '가'.repeat(120));
+  // Let Chromium update the composing range itself. This covers replacement and commit
+  // in the browser's editor, independently of the synthetic event handler checks above.
+  if (browserType === chromium) {
+    const input = await context.newCDPSession(page);
+    await $('#q').fill('');
+    await $('#q').focus();
+    for (const text of ['ㅎ', '하', '한', '한ㄱ', '한그', '한글']) {
+      await input.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+      assert.equal(await field('q'), text);
+      assert.equal((await marks())[0], text.length === 1 ? '한' : '한글');
+    }
+    await input.send('Input.insertText', { text: '한글' });
+    assert.equal(await field('q'), '한글');
+    assert.deepEqual(await marks(), ['한글']);
+    await input.detach();
+  }
+  // The badge names the direction of the keyboard layout correction.
+  await click('#rows-details summary');
+  await $('#rows').fill('hello');
+  await $('#q').fill('ㅗ디ㅣㅐ');
+  assert.equal(await $('#hits .badge').textContent(), '한글 자판 ㅗ디ㅣㅐ → hello');
+  await $('#rows').fill('한글\n한글 교실');
+  await $('#q').fill('GKSRMF');
+  assert.equal(await $('#hits .badge').first().textContent(), '영문 자판 GKSRMF → 한글');
+  await $('#rows').fill('날씨\n우리 나랴\n날');
+  await $('#q').fill('나라');
+  assert.deepEqual(await marks(), ['나랴']);
+  await $('#rows').fill('갤럭시 S24\n갤럭시 S25');
+  await $('#q').fill('갤럭씨 S24');
+  assert.deepEqual(await marks(), ['갤럭시 S24']);
+  await click('#reset-rows');
+  await click('#rows-details summary');
   await click('[data-value="😀ㅅㅇ"]');
   assert.deepEqual(await marks(), ['😀' + '서울'.normalize('NFD')]);
   assert.match(await $('#hits .range').textContent(), /\[0, 19\)/);
   await click('[data-value="ㄳ"]');
+  assert.deepEqual(await marks(), ['감사', '교실', '고서']); // smart search splits the cluster
+  assert.ok(await $('#expand-clusters').isHidden());
+  await click('#search-mode [data-value="legacy"]');
   assert.deepEqual(await marks(), []);
   assert.equal(await field('q'), 'ㄳ');
   await click('#expand-clusters');
   assert.equal(await field('q'), 'ㄱㅅ');
   assert.deepEqual(await marks(), ['교실', '고서', '감사']);
+  await click('#search-mode [data-value="smart"]');
   await $('#q').fill('');
   assert.equal(await $('#hits .empty').count(), 1);
-  await click('summary');
+  await click('#rows-details summary');
   const rows = ['🧭한글', '😀한국', '한글', '한글', '<b>한글</b>'];
+  await click('#search-mode [data-value="legacy"]'); // classic search keeps row order
   await $('#rows').fill(rows.join('\n'));
   await $('#q').fill('한ㄱ');
   assert.deepEqual(await marks(), ['한글', '한국', '한글', '한글', '한글']);
   assert.equal(await $('#hits b').count(), 0);
   assert.match(await $('#hits .range').first().textContent(), /\[4, 10\)/);
   assert.match(await content('snippet'), /🧭한글/);
+  await click('#search-mode [data-value="smart"]');
+  assert.match(await $('#hits .range').first().textContent(), /\[0, 6\)/); // whole rows rank first
   await $('#rows').fill(('한글'.repeat(62) + '\n').repeat(31));
   assert.ok(await $('#rows-limit').isVisible());
   assert.equal((await marks()).length, 30);
@@ -86,7 +184,7 @@ async function check(browser, url) {
   await width(320);
   await click('#reset-rows');
   assert.ok(await $('#rows-limit').isHidden());
-  await click('summary');
+  await click('#rows-details summary');
   await click('[data-value="ㅎㄱ"]');
   await click('#lang');
   assert.equal(await $('html').getAttribute('lang'), 'en');
@@ -128,7 +226,7 @@ async function check(browser, url) {
   // Exercise the visible copy fallback without reading or overwriting the machine clipboard.
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   for (const [button, expected] of [
-    ['#copy-install', 'blood pkg add github:1uv0cean/blood-hangul@v0.2.0 --name hangul'],
+    ['#copy-install', 'blood pkg add github:1uv0cean/blood-hangul@v0.3.0 --name hangul'],
     ['#copy-code', await content('snippet')], ['[data-copy="jamo"]', 'ㄷㅎㅁㄱ'],
   ]) {
     await click(button);
@@ -144,6 +242,29 @@ async function check(browser, url) {
   await context.close();
 }
 
+async function retryOnce(browser, url) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10_000);
+  const wasm = [];
+  await page.route('**/hangul.wasm*', async route => {
+    wasm.push(new URL(route.request().url()));
+    if (wasm.length === 1) return route.fulfill({ status: 503, body: 'test' });
+    return route.continue();
+  });
+  await page.goto(url);
+  await page.locator('#engine-error').waitFor();
+  await page.locator('#q').fill('GKSRMF');
+  await page.locator('#retry').click();
+  await page.locator('#hits mark').first().waitFor();
+  assert.deepEqual(await page.locator('#hits mark').allTextContents(), ['한글']);
+  assert.ok(await page.locator('#engine-error').isHidden());
+  assert.equal(wasm.length, 2);
+  assert.equal(wasm[0].searchParams.get('build'), wasm[1].searchParams.get('build'));
+  assert.equal(wasm[1].searchParams.get('retry'), '1');
+  await page.close();
+  console.log('Recovered from unavailable wasm, retaining the query');
+}
+
 let browser;
 try {
   if (!live) {
@@ -153,6 +274,7 @@ try {
   const url = live ? 'https://1uv0cean.github.io' + base : 'http://127.0.0.1:' + server.address().port + base;
   browser = await browserType.launch({ executablePath: process.env.BROWSER_EXECUTABLE || undefined });
   await check(browser, url);
+  if (!live) await retryOnce(browser, url);
 } finally {
   await browser?.close();
   if (server.listening) server.close();

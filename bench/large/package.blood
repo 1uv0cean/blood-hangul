@@ -1,0 +1,8 @@
+/// Large-list benchmark. Not a workspace member: scripts/scale.ps1 stages it beside a copy of `src`.
+Package {
+    name: "hangul_scale"
+    entry: "hangul_scale.main"
+    src: "."
+    caps: [.Env, .Stdio]
+    deps: [Dep { name: "hangul", source: .Path { path: ".." }, caps: [] }]
+}

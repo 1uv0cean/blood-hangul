@@ -4,3 +4,24 @@ test "local dependency public API example" {
     main()
     assert hangul.from_keys("dkssud") == "안녕"
 }
+
+test "consumer can tell a suggestion from an exact match" {
+    let rows: Vec<str> = ["한글 교실", "gksrmf", "한글 교실"]
+    let live = hangul.SearchOptions.live()
+    let hits = hangul.SmartQuery.new("gksrmf", live).top(rows, 2)
+    assert hits.len() == 2
+    assert hits[0].row == 1 && hits[0].hit.kind == .Exact
+    assert hits[1].row == 0 && hits[1].hit.kind == .Keyboard
+    let catalog = hangul.SmartIndex.new(rows)
+    for typed in ["ㅎ", "하", "한", "한ㄱ", "한그", "한글", "gksrmf", "한굴"] {
+        let q = hangul.SmartQuery.new(typed, live)
+        assert catalog.top(q, 2) == q.top(rows, 2)
+    }
+    let options = hangul.SearchOptions.strict()
+    options.ignore_spaces = true
+    let label = "😀서울 역"
+    if hangul.SmartQuery.new("서울역", options).find(label) is .Some(hit) {
+        assert hit.kind == .Spacing && hit.start == 4
+        assert label[hit.start..hit.end] == "서울 역"
+    } else { assert false }
+}

@@ -1,0 +1,179 @@
+namespace hangul_scale
+
+// Arguments: rows reps. Prints one JSON record per line; scripts/scale.ps1 adds the environment.
+@derive(std.Json)
+priv struct Record {
+    phase: str,
+    query: str,
+    // Rows matched, rows returned or a checksum, depending on the phase.
+    count: u64,
+    checksum: u64,
+    iters: u64,
+    samples_ns: Vec<u64>,
+    // Allocations and requested bytes of the last sample, per iteration. Cumulative, not retained.
+    allocs: u64,
+    heap_bytes: u64,
+    // Process resident set right after the phase. Includes allocator slack and the corpus.
+    rss_bytes: u64,
+    peak_rss_bytes: u64
+}
+
+@derive(Copy)
+priv struct Sample { start: u64, allocs: u64, bytes: u64 }
+
+priv fn sample_start() -> Sample {
+    Sample { allocs: std.perf.heap_allocs(), bytes: std.perf.heap_bytes(), start: std.perf.now_ns() }
+}
+
+priv fn record(phase: str, query: str) -> Record {
+    Record {
+        phase: phase.clone(), query: query.clone(), count: 0, checksum: 0, iters: 1, samples_ns: [],
+        allocs: 0, heap_bytes: 0, rss_bytes: 0, peak_rss_bytes: 0
+    }
+}
+
+priv fn sample_end(mut r: Record, s: Sample) {
+    let ns = std.perf.now_ns() - s.start
+    r.allocs = (std.perf.heap_allocs() - s.allocs) / r.iters
+    r.heap_bytes = (std.perf.heap_bytes() - s.bytes) / r.iters
+    r.samples_ns.push(ns)
+}
+
+priv fn emit(move record: Record) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let r = move record
+    r.rss_bytes = std.perf.rss_bytes() ?? 0
+    r.peak_rss_bytes = std.perf.peak_rss_bytes() ?? 0
+    let line = std.json.encode(r)
+    line.push("\n")
+    std.sys.Stdio.write_out(line)?
+}
+
+priv fn initials_queries() -> Vec<str> { ["ㅎㄱ", "ㅅㅇ", "ㄷㄱㅂ", "ㅃㅉ"] }
+priv fn literal_queries() -> Vec<str> { ["한ㄱ", "한글", "서울 ", "zzqx"] }
+
+// Returns the number of disagreements with the straightforward reference.
+priv fn index_phases(rows: Vec<str>, reps: u64) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let queries = initials_queries()
+    let build = record("index_build", "")
+    let first: Vec<Record> = []
+    for q in queries { first.push(record("index_first_count", q)) }
+    for _ in 0u64..reps {
+        for q in 0u64..queries.len() {
+            // A fresh index for each query, so that each first search really is the first one.
+            let s = sample_start()
+            let index = hangul.InitialIndex.new(rows)
+            if q == 0 { sample_end(mut build, s) }
+            let t = sample_start()
+            let found = index.count(queries[q]).black_box()
+            sample_end(mut first[q], t)
+            first[q].count = found
+            // Blood destroys a value right after its last use. Using the index again here keeps its
+            // destruction out of the timed window.
+            let _ = index.count(queries[(q + 1) % queries.len()]).black_box()
+        }
+    }
+    build.count = rows.len()
+    emit(move build)?
+
+    let wrong: u64 = 0
+    let index = hangul.InitialIndex.new(rows)
+    for q in 0u64..queries.len() {
+        // The straightforward reference: transform and scan every row.
+        let scan = record("raw_initials_scan", queries[q])
+        for _ in 0u64..reps {
+            let s = sample_start()
+            let n: u64 = 0
+            for row in rows { if hangul.contains_initials(row, queries[q]) { n += 1 } }
+            scan.count = n.black_box()
+            sample_end(mut scan, s)
+        }
+        let count = record("index_reused_count", queries[q])
+        count.iters = 100
+        for _ in 0u64..reps {
+            let s = sample_start()
+            let sum: u64 = 0
+            for _ in 0u64..count.iters { sum += index.count(queries[q.black_box()]).black_box() }
+            sample_end(mut count, s)
+            count.count = sum / count.iters
+        }
+        let all = record("index_reused_find_all", queries[q])
+        for _ in 0u64..reps {
+            let s = sample_start()
+            let found = index.find_all(queries[q])
+            sample_end(mut all, s)
+            all.count = found.len()
+            all.checksum = 0
+            for row in found { all.checksum = all.checksum.wrapping_mul(31).wrapping_add(row) }
+        }
+        let expected: u64 = 0
+        let n: u64 = 0
+        for i in 0u64..rows.len() {
+            if hangul.contains_initials(rows[i], queries[q]) {
+                expected = expected.wrapping_mul(31).wrapping_add(i)
+                n += 1
+            }
+        }
+        if count.count != n || first[q].count != n || all.count != n || all.checksum != expected { wrong += 1 }
+        emit(move scan)?
+        emit(first[q].clone())?
+        emit(move count)?
+        emit(move all)?
+    }
+    // Keeps the last find_all sample from including the destruction of the index.
+    let _ = index.count(queries[0]).black_box()
+    wrong
+}
+
+priv fn query_phases(rows: Vec<str>, reps: u64) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let wrong: u64 = 0
+    for text in literal_queries() {
+        let query = hangul.SearchQuery.new(text)
+        let r = record("search_query_scan", text)
+        for _ in 0u64..reps {
+            let s = sample_start()
+            let n: u64 = 0
+            let sum: u64 = 0
+            for row in rows {
+                if query.find(row) is .Some(m) {
+                    n += 1
+                    sum = sum.wrapping_mul(31).wrapping_add(m.start * 65536 + m.end)
+                }
+            }
+            r.count = n.black_box()
+            r.checksum = sum.black_box()
+            sample_end(mut r, s)
+        }
+        let expected: u64 = 0
+        for row in rows {
+            let composed: Vec<u32> = []
+            for cp: u32 in hangul.compose(row, .Conjoining).chars() { composed.push(cp) }
+            if reference_matches(composed, text) { expected += 1 }
+        }
+        if r.count != expected { wrong += 1 }
+        emit(move r)?
+    }
+    wrong
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let count = std.num.parse_u64(args[0])?
+        let reps = std.num.parse_u64(args[1])?
+        let generate = record("generate", "")
+        let s = sample_start()
+        let rows = corpus(count)
+        sample_end(mut generate, s)
+        generate.count = rows.len()
+        generate.checksum = corpus_checksum(rows)
+        emit(move generate)?
+
+        let wrong = index_phases(rows, reps)?
+        wrong += query_phases(rows, reps)?
+        wrong += smart_phases(rows, reps)?
+
+        let verify = record("verify", "")
+        verify.count = wrong
+        emit(move verify)?
+    }
+}

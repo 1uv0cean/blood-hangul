@@ -4,6 +4,6 @@ Package {
     name: "hangul_web"
     src: "."
     caps: []
-    ffi: Ffi { symbols: ["hangul_text", "hangul_find"] }
+    ffi: Ffi { symbols: ["hangul_text", "hangul_find", "hangul_smart_find", "hangul_smart_top"] }
     deps: [Dep { name: "hangul", source: .Path { path: "../hangul" }, caps: [] }]
 }

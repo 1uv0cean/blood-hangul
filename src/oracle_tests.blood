@@ -45,6 +45,9 @@ test "all syllables match literal jamo and two set tables" {
     let tk: Vec<str> = ["", "r", "R", "rt", "s", "sw", "sg", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg", "a", "q", "qt", "t", "T", "d", "w", "c", "z", "x", "v", "g"]
     assert ls.len() == 19 && vs.len() == 21 && ts.len() == 28
     let cp: u32 = 0xac00
+    let typing = SearchOptions.strict()
+    typing.composing = true
+    let stages: u64 = 0
     for l in 0u64..19u64 {
         for v in 0u64..21u64 {
             for t in 0u64..28u64 {
@@ -63,6 +66,16 @@ test "all syllables match literal jamo and two set tables" {
                 assert compose(nfd, .Conjoining) == text
                 assert initials(nfd) == ls[l]
                 assert to_keys(nfd) == keys
+                // No typo or layout recovery may mask a missed composition step.
+                for n in 1u64..(keys.len() + 1) {
+                    let partial = SmartQuery.new(from_keys(keys[0..n]), typing)
+                    let .Some(hit) = partial.find(text) else { assert false; return }
+                    assert hit.start == 0 && hit.end == text.len()
+                    let .Some(decomposed) = partial.find(nfd) else { assert false; return }
+                    assert decomposed.start == 0 && decomposed.end == nfd.len()
+                    assert hit.kind == decomposed.kind
+                    stages += 1
+                }
                 let want = if t == 0 { Ending.Vowel } else if ts[t] == "ㄹ" { Ending.Rieul } else { Ending.Consonant }
                 assert ending(text) == want
                 assert has_batchim(text) == .Some(t != 0)
@@ -77,6 +90,7 @@ test "all syllables match literal jamo and two set tables" {
         }
     }
     assert cp == 0xd7a4
+    assert stages == 41230
 }
 
 test "final consonant boundaries match literal compound table" {

@@ -1,0 +1,87 @@
+namespace hangul_scale
+
+// Deterministic synthetic labels. The seed and word lists define the corpus; the harness reports a
+// checksum so that two runs or two library versions can prove they measured the same bytes.
+priv fn next_seed(seed: u64) -> u64 {
+    seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+}
+
+priv fn pick(seed: u64, n: u64) -> u64 { (seed >> 33) % n }
+
+// About 1 row in 20 has no Hangul, 1 in 17 repeats an earlier row, 1 in 10 is stored as NFD jamo.
+priv fn corpus(count: u64) -> Vec<str> {
+    let regions: Vec<str> = ["서울", "수원", "부산", "대전", "광주", "인천", "제주", "울산", "강릉", "전주", "성남", "세종"]
+    let places: Vec<str> = [
+        "역", "한글 교실", "한글학교", "사과 농장", "성당", "닭갈비", "값싼 시장", "괜찮은 카페", "꽃시장",
+        "읽기 모임", "앉은뱅이 식당", "시청 앞 광장", "국립중앙도서관", "한강 공원", "어린이 놀이터", "버스 터미널"
+    ]
+    let latin: Vec<str> = ["Blue Bottle", "GS25 store", "CGV IMAX", "Wi-Fi zone", "parking B2", "hangul lab"]
+    let gaps: Vec<str> = [" ", " ", " ", "  ", "-", ""]
+    let marks: Vec<str> = ["", "", "", "", " 😀", " 📍", " 👩‍💻"]
+    let rows = Vec.with_capacity<str>(count)
+    let seed: u64 = 20261228
+    for i in 0u64..count {
+        seed = next_seed(seed)
+        if i % 17 == 16 {
+            let earlier = pick(seed, i)
+            rows.push(rows[earlier].clone())
+            continue
+        }
+        let label = std.text.Builder.new()
+        if pick(seed, 20) == 0 {
+            seed = next_seed(seed)
+            label.push_str(latin[pick(seed, latin.len())])
+        } else {
+            seed = next_seed(seed)
+            label.push_str(regions[pick(seed, regions.len())])
+            seed = next_seed(seed)
+            label.push_str(gaps[pick(seed, gaps.len())])
+            seed = next_seed(seed)
+            label.push_str(places[pick(seed, places.len())])
+        }
+        seed = next_seed(seed)
+        label.push_str(" ")
+        label.push_str(std.text.show(pick(seed, 10000)))
+        seed = next_seed(seed)
+        label.push_str(marks[pick(seed, marks.len())])
+        let text = label.finish()
+        rows.push(if i % 10 == 9 { hangul.decompose(text, .Conjoining) } else { text })
+    }
+    move rows
+}
+
+// FNV-1a over every row and a row separator.
+@overflow(wrap)
+priv fn corpus_checksum(rows: Vec<str>) -> u64 {
+    let hash: u64 = 14695981039346656037
+    for row in rows {
+        let bytes: [u8] = row
+        for at in 0u64..bytes.len() { hash = (hash ^ bytes[at].to_u64()) * 1099511628211 }
+        hash = (hash ^ 0xff) * 1099511628211
+    }
+    hash
+}
+
+// Straightforward reference for SearchQuery: compose the row, then compare code points. A lone
+// initial consonant also matches any syllable that starts with it.
+priv fn reference_matches(composed: Vec<u32>, query: str) -> bool {
+    let wanted: Vec<u32> = []
+    for cp: u32 in query.chars() { wanted.push(cp) }
+    if wanted.is_empty() || wanted.len() > composed.len() { return false }
+    for start in 0u64..(composed.len() - wanted.len() + 1) {
+        let k: u64 = 0
+        while k < wanted.len() && reference_unit(wanted[k], composed[start + k]) { k += 1 }
+        if k == wanted.len() { return true }
+    }
+    false
+}
+
+priv fn reference_unit(wanted: u32, actual: u32) -> bool {
+    if wanted == actual { return true }
+    let initials: [u32; 19] = [
+        0x3131, 0x3132, 0x3134, 0x3137, 0x3138, 0x3139, 0x3141, 0x3142, 0x3143, 0x3145,
+        0x3146, 0x3147, 0x3148, 0x3149, 0x314a, 0x314b, 0x314c, 0x314d, 0x314e
+    ]
+    let .Some(s) = hangul.split_syllable(actual) else { return false }
+    initials[s.initial.to_u64()] == wanted
+}

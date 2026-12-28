@@ -1,0 +1,226 @@
+/// Optional prefilter that speeds up repeated SmartQuery.top over a list that does not change.
+///
+/// Every row gets a 512-bit Bloom signature of things any match needs. A query builds one mask per
+/// way of matching; a row lacking all of them cannot match and is not searched. False positives only
+/// cost time: SmartQuery.find still decides every hit, so results equal `query.top(rows, limit)`.
+///
+/// Limits: the index is a snapshot (rebuild after any change) and costs its own copy of the rows plus
+/// 64 bytes per row. Queries that match most rows, one-unit queries and very long rows (the
+/// signature fills up) gain little or nothing. A four-key typo query filters on a single key.
+///
+/// The masks mirror the matching rules of SmartQuery.find. Change them together: a find() that
+/// forgives more than the masks assume would silently lose rows.
+namespace hangul
+
+// One fixed-size signature per row, checked in a linear pass.
+priv const SIG_WORDS: u64 = 8
+
+priv const F_UNIT: u64 = 1
+priv const F_UNITS: u64 = 2
+priv const F_CLASS: u64 = 3
+priv const F_CLASSES: u64 = 4
+priv const F_KEY: u64 = 5
+priv const F_KEYS: u64 = 6
+
+@derive(Copy)
+priv struct Signature { words: [u64; 8] }
+
+priv fn Signature.empty() -> Signature { Signature { words: [0u64; 8] } }
+
+// `a` and `b` are below 2^21: code points, or WILDCARD plus an initial index.
+priv fn add_feature(mut sig: Signature, tag: u64, a: u32, b: u32) {
+    let packed = (tag << 42) | (a.to_u64() << 21) | b.to_u64()
+    let bit = packed.wrapping_mul(11400714819323198485) >> 55
+    sig.words[bit >> 6] |= 1u64 << (bit & 63)
+}
+
+priv fn covers(row: Signature, need: Signature) -> bool {
+    for i in 0u64..SIG_WORDS { if row.words[i] & need.words[i] != need.words[i] { return false } }
+    true
+}
+
+// A syllable or initial becomes its initial's wildcard; anything else stays itself.
+priv fn unit_class(unit: u32) -> u32 {
+    if is_syllable(unit) { WILDCARD + (unit - 0xac00) / 588 }
+    else if unit >= WILDCARD { unit }
+    else { query_key(unit) }
+}
+
+priv fn add_keys(mut sig: Signature, keys: Vec<u8>, from: u64, to: u64) {
+    for i in from..to {
+        add_feature(mut sig, F_KEY, keys[i].to_u32(), 0)
+        if i > from { add_feature(mut sig, F_KEYS, keys[i - 1].to_u32(), keys[i].to_u32()) }
+    }
+}
+
+// Whitespace is skipped, so one signature serves both settings of ignore_spaces.
+priv fn row_signature(text: str) -> Signature {
+    let sig = Signature.empty()
+    let at: u64 = 0
+    // No code point is above 0x10ffff, so these mean "no previous unit or key".
+    let last_unit: u32 = WILDCARD
+    let last_key: u32 = WILDCARD
+    let last_class: u32 = 0
+    while at < text.len() {
+        let unit = search_unit(text, at)
+        at = unit.end
+        if is_space(unit.key) { continue }
+        let class = unit_class(unit.key)
+        add_feature(mut sig, F_UNIT, unit.key, 0)
+        add_feature(mut sig, F_CLASS, class, 0)
+        if last_unit != WILDCARD {
+            add_feature(mut sig, F_UNITS, last_unit, unit.key)
+            add_feature(mut sig, F_CLASSES, last_class, class)
+        }
+        last_unit = unit.key
+        last_class = class
+        let keys = unit_keys(unit.key)
+        if keys.len == 0 { last_key = WILDCARD }
+        for i in 0u64..keys.len {
+            let key = keys.bytes[i].to_u32()
+            add_feature(mut sig, F_KEY, key, 0)
+            if last_key != WILDCARD { add_feature(mut sig, F_KEYS, last_key, key) }
+            last_key = key
+        }
+    }
+    sig
+}
+
+// What the first `n` query units require of a row that matches them contiguously.
+priv fn add_units(mut sig: Signature, units: Vec<u32>, n: u64) {
+    let last: u32 = WILDCARD
+    let last_class: u32 = 0
+    let seen = false
+    for i in 0u64..n {
+        let unit = units[i]
+        // Only query whitespace is below WILDCARD and a space.
+        if is_space(unit) { continue }
+        let class = unit_class(unit)
+        if unit < WILDCARD { add_feature(mut sig, F_UNIT, unit, 0) }
+        else { add_feature(mut sig, F_CLASS, class, 0) }
+        if seen {
+            add_feature(mut sig, F_CLASSES, last_class, class)
+            if unit < WILDCARD && last < WILDCARD { add_feature(mut sig, F_UNITS, last, unit) }
+        }
+        seen = true
+        last = unit
+        last_class = class
+    }
+}
+
+priv struct Need { kind: MatchKind, sig: Signature }
+
+priv fn push_needs(mut needs_out: Vec<Need>, p: SmartPattern, layout: bool) {
+    if p.tight.is_empty() { return }
+    let full = Signature.empty()
+    add_units(mut full, p.tight, p.tight.len())
+    needs_out.push(Need { kind: if layout { .Keyboard } else { .Exact }, sig: full })
+    let kind: MatchKind = if layout { .Keyboard } else { .Composing }
+    // Both are empty unless composing is on.
+    if !p.last.is_empty() {
+        // The last unit is only a keystroke prefix, possibly running into the next syllable.
+        let partial = Signature.empty()
+        add_units(mut partial, p.tight, p.tight.len() - 1)
+        add_keys(mut partial, p.last, 0, p.last.len())
+        needs_out.push(Need { kind: kind, sig: partial })
+    }
+    if !p.expanded.is_empty() {
+        let split = Signature.empty()
+        add_units(mut split, p.expanded, p.expanded.len())
+        needs_out.push(Need { kind: kind, sig: split })
+    }
+}
+
+// Ordered by kind, so the first covered mask gives the best kind a row could reach.
+priv fn query_needs(query: SmartQuery) -> Vec<Need> {
+    let out: Vec<Need> = []
+    push_needs(mut out, query.typed, false)
+    for layout in query.layouts { push_needs(mut out, layout, true) }
+    let n = query.typo_keys.len()
+    if n > 0 {
+        // One edit or adjacent swap cannot damage both halves when a key separates them, so one
+        // of the halves appears unchanged in any matching row.
+        let half = (n - 1) / 2
+        let head = Signature.empty()
+        add_keys(mut head, query.typo_keys, 0, half)
+        out.push(Need { kind: .Typo, sig: head })
+        let tail = Signature.empty()
+        add_keys(mut tail, query.typo_keys, half + 1, n)
+        out.push(Need { kind: .Typo, sig: tail })
+    }
+    move out
+}
+
+priv fn best_possible(row: Signature, needs_list: Vec<Need>, max: MatchKind) -> Option<MatchKind> {
+    for need in needs_list {
+        if need.kind > max { break }
+        if covers(row, need.sig) { return .Some(need.kind) }
+    }
+    .None
+}
+
+/// A snapshot of a list, prepared for repeated ranked searches.
+pub struct SmartIndex {
+    priv rows: Vec<str>,
+    priv signatures: Vec<Signature>
+}
+
+/// Copies the rows. Later changes to the caller's list are not seen.
+pub fn SmartIndex.new(rows: Vec<str>) -> SmartIndex {
+    let copy = Vec.with_capacity<str>(rows.len())
+    let signatures = Vec.with_capacity<Signature>(rows.len())
+    for row in rows {
+        copy.push(row.clone())
+        signatures.push(row_signature(row))
+    }
+    SmartIndex { rows: move copy, signatures: move signatures }
+}
+
+/// Exactly `query.top(rows, limit)` for the rows the index was built from.
+pub fn SmartIndex.top(index: SmartIndex, query: SmartQuery, limit: u64) -> Vec<RankedHit> {
+    let out: Vec<RankedHit> = []
+    if limit == 0 || query.typed.tight.is_empty() { return move out }
+    let needs_list = query_needs(query)
+    let heap = std.BinaryHeap.new<SmartRank>()
+    let spaces = query.options.ignore_spaces
+    // Rows that may match as typed go first, so that keyboard and typo candidates can often be
+    // skipped as a whole.
+    for late in [false, true] {
+        if late && query.layouts.is_empty() && query.typo_keys.is_empty() { break }
+        if late && heap.len() == limit {
+            if heap.peek_cloned() is .Some(worst) { if worst.kind < .Keyboard { break } }
+        }
+        // Defer the more permissive masks unless we still need the second pass.
+        let ceiling: MatchKind = if late { .Typo } else { .Composing }
+        for row in 0u64..index.rows.len() {
+            let .Some(kind) = best_possible(index.signatures[row], needs_list, ceiling) else { continue }
+            if (kind >= .Keyboard) != late { continue }
+            // The worst kind this row may still enter with, as in SmartQuery.top. Rows are not
+            // visited in order here, so the row number is compared too.
+            let max: MatchKind = .Typo
+            if heap.len() == limit {
+                if heap.peek_cloned() is .Some(worst) {
+                    max = worst.kind
+                    if worst.place == 0 && worst.start == 0 && row > worst.row {
+                        if worst.kind == .Exact { break }
+                        max = better_kind(worst.kind)
+                    }
+                }
+            }
+            if kind > max { continue }
+            // A typo-only candidate cannot contain any of the other kinds.
+            let result = if kind == .Typo { typo_hit(index.rows[row], query) }
+                else { find_upto(index.rows[row], query, max) }
+            let .Some(hit) = result else { continue }
+            let rank = smart_rank(index.rows[row], row, hit, spaces)
+            if heap.len() < limit { heap.push(rank) }
+            else if heap.peek_cloned() is .Some(worst) {
+                if rank < worst { let _ = heap.replace_top(rank) }
+            }
+        }
+    }
+    for r in heap.into_sorted_vec() {
+        out.push(RankedHit { row: r.row, hit: SearchHit { start: r.start, end: r.end, kind: r.kind } })
+    }
+    move out
+}

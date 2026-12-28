@@ -4,6 +4,61 @@
 
 All names use the `hangul` package. The core library needs no network, file system or foreign function interface.
 
+## Ranked search
+
+Use `SmartQuery` for a search field that offers suggestions. Prepare the query once per edit. The package neither stores input globally nor changes the user's text.
+
+| Call | Result |
+| --- | --- |
+| `SearchOptions.strict()` | All four options off. Syllables are literal and standalone initials are wildcards. |
+| `SearchOptions.live()` | All four options on. |
+| `SmartQuery.new(query: str, options: SearchOptions)` | A reusable query with its own prepared search data. |
+| `query.find(text: str)` | `Option<SearchHit>` with `start`, `end` and `kind`. |
+| `query.top(rows: Vec<str>, limit: u64)` | `Vec<RankedHit>` with at most `limit` results. Each contains `row: u64` and `hit: SearchHit`. |
+| `SmartIndex.new(rows: Vec<str>)` | A snapshot of a stable set of rows for repeated ranked searches. |
+| `index.top(query: SmartQuery, limit: u64)` | The same results as `query.top(rows, limit)` on the snapshot. |
+
+Start with `strict()` and turn on the behaviors your application needs. For instance, a search-as-you-type address field may accept spaces and pending syllables while requiring all typed keys to be correct.
+
+```blood
+let options = hangul.SearchOptions.strict()
+options.composing = true
+options.ignore_spaces = true
+let field = hangul.SmartQuery.new("서울역", options)
+let label = "😀서울 역"
+if field.find(label) is .Some(hit) {
+    assert hit.kind == .Spacing
+    assert label[hit.start..hit.end] == "서울 역"
+} else { assert false }
+```
+
+Each match reports one `MatchKind`. The table follows the preference order. All ranges are half-open UTF-8 **byte** offsets into the original label. A skipped internal space is part of the highlighted span.
+
+| Kind | Option | Example query → original match |
+| --- | --- | --- |
+| `.Exact` | Always | `한글` → `한글`, including canonical Hangul equivalents |
+| `.Initial` | Always | `한ㄱ` → `한국` |
+| `.Spacing` | `ignore_spaces` | `서울역` → `서울 역` |
+| `.Composing` | `composing` | `한그` → `한글`, `삭` → `사과` |
+| `.Keyboard` | `keyboard` | `gksrmf` → `한글` |
+| `.Typo` | `typo` | `한굴` → `한글` |
+
+`find` chooses the highest-ranked kind available in a row, then the earliest occurrence of that kind. For example, a search for `ㅎㄱ` in `한국 ㅎㄱ` prefers the literal `ㅎㄱ`. Classic `find_match` returns the first matching span, `한국`. Even with `strict()`, the two APIs can select different spans.
+
+`top` returns at most one hit per input row. Duplicate strings keep distinct zero-based row numbers. Sort order is kind, then whole row before prefix before substring, then start byte, then input row. With `ignore_spaces` enabled, surrounding whitespace does not disqualify a whole-row or prefix match. An empty query or zero limit returns no results.
+
+### When to enable each option
+
+- `composing` accepts a two-set key prefix in the last syllable. A consonant may move from a final to the next initial. For example, `성` can find `서울` and `닭` can find `달기`. A literal `성` or `닭` still ranks higher. This mode also tries merged initials such as `ㄳ` as `ㄱㅅ`. Turn it off when the input has been committed and partial matches would be surprising.
+- `ignore_spaces` allows gaps on either side of the comparison, including tabs, line breaks and the ideographic space U+3000. A whitespace-only query has no results in this mode. Punctuation and emoji remain boundaries.
+- `keyboard` can recover `gksrmf` → `한글` and `ㅗ디ㅣㅐ` → `hello`. A Korean suggestion requires at least one complete syllable. For ASCII input with at least three uppercase letters and no lowercase letters, it also tries Caps Lock off. Thus `GKSRMF` can match both `한끌` and `한글`. The reverse direction requires at least three ASCII bytes. Literal matching stays case-sensitive. Real English words can also be valid key sequences, such as `go` → `해`. Turn this option off for identifiers.
+- `typo` accepts one missing, extra or substituted key or one swap of adjacent keys. The Korean part must contain a syllable and **4 to 32 two-set keystrokes**. A query of several Hangul units cannot collapse to a single unit, so `나라` will not suggest `날`. A query converted by the keyboard option needs 5 to 32 keys forming complete syllables. The extra Caps Lock interpretation is not corrected again.
+- The typo matcher can preserve ASCII letters and digits at either end. For example, `갤럭씨 S24` can match `갤럭시 S24`, but cannot change `24` to `25`. This is still a substring search, so `S2` can match the beginning of `S24`. Letters, digits or punctuation *inside* the Korean part disable typo correction. Other search modes still work.
+
+When more than one option could explain a match, the highest-ranked applicable reason wins. Turning off one option can still leave a candidate that qualifies under another. To test one behavior in isolation, enable only that option on `strict()`.
+
+Use corrections as suggestions. For an existing lookup that must compare complete syllables exactly, continue using `SearchQuery` or `find_match`. For many repeated initials-only queries over a static list, use [InitialIndex](#choosing-an-index).
+
 ## Highlighting and mixed search
 
 | API | Result |
@@ -23,10 +78,10 @@ if hangul.find_match(label, "한ㄱ") is .Some(m) {
     assert label[0..m.start] == "😀"
     assert label[m.start..m.end] == "한글"
     assert label[m.end..label.len()] == " 학교"
-}
+} else { assert false }
 ```
 
-If an input method merges `ㄱㅅ` into `ㄳ`, offer `hangul.expand_initial_clusters(query)` as a second query. It changes `ㄳ` to `ㄱㅅ` even next to other compatibility letters. For example, `ㄱㅏㅄ` becomes `ㄱㅏㅂㅅ`. It leaves `값`, conjoining jamo and tense consonants alone. After expansion, a single literal `ㄳ` in the source will no longer match. The search functions never expand these clusters automatically.
+If an input method merges `ㄱㅅ` into `ㄳ`, offer `hangul.expand_initial_clusters(query)` as a second query. It changes `ㄳ` to `ㄱㅅ` even next to other compatibility letters. For example, `ㄱㅏㅄ` becomes `ㄱㅏㅂㅅ`. It leaves `값`, conjoining jamo and tense consonants alone. After expansion, a single literal `ㄳ` in the source will no longer match. Only `SmartQuery` with `composing` enabled tries the expanded form automatically.
 
 The matcher treats modern precomposed syllables, L V [T] and LV + T as equivalent. It preserves the number of bytes actually matched. For `한` it returns `[0, 3)`, for `한` it returns `[0, 6)`, and for `한` it returns `[0, 9)`. A lone `하` query does not match any of those three forms.
 
@@ -72,6 +127,27 @@ The matcher treats modern precomposed syllables, L V [T] and LV + T as equivalen
 - Empty transformation inputs return `""`. An empty initials query matches every string, an empty highlighting query returns `None`. Unknown particle input returns `None`. No function removes emoji or mixed text outside its stated mapping.
 
 ## Choosing an index
+
+### Repeated ranked search
+
+Keep the index alongside the original rows and build a query for each edit. Rebuild the index when the content or row order changes. Use the corresponding original list to resolve `row` and slice out a hit.
+
+```blood
+let rows: Vec<str> = ["한글 교실", "한국어 사전", "한글"]
+let catalog = hangul.SmartIndex.new(rows)
+for input in ["ㅎ", "하", "한", "한ㄱ", "한그", "한글"] {
+    let query = hangul.SmartQuery.new(input, hangul.SearchOptions.live())
+    let hits = catalog.top(query, 2)
+    assert hits == query.top(rows, 2)
+    assert hits.len() > 0
+}
+```
+
+`SmartIndex` copies the rows and stores a 64-byte filter per row. It scans the filters and verifies candidates with the same matcher as `SmartQuery`. A filter may admit a row that does not match. Such a row costs time and cannot produce a result on its own. Short queries that match most rows and very long labels can leave little to skip. For a one-off search, `query.top` avoids constructing a snapshot.
+
+Both paths keep at most `limit` candidates in a heap. The index still scans linearly in the row count. Repeated near-matches can require work proportional to the product of text and query lengths within a row. Set input limits appropriate for your UI.
+
+### Initials only
 
 `SearchQuery` prepares one mixed query for many strings. `InitialIndex` prepares many strings for repeated initials-only queries. It always uses the same matching rules as `contains_initials`, including folding complete query syllables to their initials.
 

@@ -60,7 +60,7 @@ h1 img { display: block; height: auto; width: clamp(360px, 46vw, 530px); max-wid
 
 .bench { display: grid; grid-template-columns: minmax(0, 1.01fr) minmax(0, 1fr); gap: clamp(28px, 4vw, 60px); align-items: start; padding-top: 24px; }
 label { display: block; font-weight: 650; margin-bottom: 8px; }
-input, textarea { width: 100%; border: 1px solid #696664; border-radius: 2px; background: var(--field); padding: 8px 14px; caret-color: var(--accent); }
+input:not([type=checkbox]), textarea { width: 100%; border: 1px solid #696664; border-radius: 2px; background: var(--field); padding: 8px 14px; caret-color: var(--accent); }
 input:focus, textarea:focus { border-color: var(--accent); outline-offset: 1px; outline-width: 1px; }
 .query-box { position: relative; }
 .query-box svg { pointer-events: none; position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; stroke: var(--accent); fill: none; stroke-width: 1.8; }
@@ -93,6 +93,11 @@ summary:hover { color: var(--accent); }
 details label { font-weight: 400; font-size: 13px; color: var(--muted); }
 textarea { resize: vertical; font-size: 16px; }
 details button { margin-top: 6px; }
+.checks { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.check, details label.check { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; margin: 0; font-size: 13px; font-weight: 400; color: var(--muted); cursor: pointer; }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--blood); }
+details .help { margin-top: 2px; }
+.code > .check { margin-bottom: 8px; }
 
 .particles > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: baseline; padding: 9px 2px; border-bottom: 1px solid var(--line); }
 .particles dt { font-size: 14px; color: var(--muted); }
@@ -101,7 +106,8 @@ details button { margin-top: 6px; }
 .segs { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .seg button { min-height: 36px; padding-inline: 10px; font-size: 14px; }
-#key-dir { margin-bottom: 14px; }
+#key-dir, #search-mode { margin-bottom: 14px; }
+.badge { display: inline-block; margin-right: 8px; padding: 0 6px; border: 1px solid #8e3442; border-radius: 2px; color: #ff8c9b; font-weight: 700; }
 .output { display: block; min-height: 76px; padding: 16px 2px 8px; color: var(--accent); font-size: 32px; font-weight: 650; line-height: 1.6; white-space: pre-wrap; }
 .output:empty::before { content: attr(data-empty); font-size: 15px; font-weight: 400; color: var(--muted); }
 .codepoints { font: 13px/1.7 var(--mono); color: var(--muted); word-break: normal; }
@@ -114,12 +120,13 @@ details button { margin-top: 6px; }
 .line { display: block; padding-left: 2ch; text-indent: -2ch; }
 .line.indent { padding-left: 6ch; text-indent: -6ch; }
 .line.deep { padding-left: 10ch; text-indent: -10ch; }
-.line .t-str { white-space: break-spaces; }
+.line .t-str { white-space: break-spaces; word-break: keep-all; overflow-wrap: anywhere; }
 .line span { text-indent: 0; }
 @media (max-width: 480px) {
   .line.indent, .line.deep { padding-left: 4ch; text-indent: -4ch; }
 }
 pre { max-height: 340px; overflow: auto; padding-block: 18px; font: 14px/1.72 var(--mono); white-space: pre-wrap; tab-size: 4; word-break: normal; }
+.code:has(#list-code-label:not([hidden]) input:checked) pre { max-height: min(620px, 70vh); }
 pre code { font: inherit; }
 .t-str { color: #ffbd87; }
 .t-key { color: #ff6177; }

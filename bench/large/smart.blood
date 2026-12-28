@@ -1,0 +1,156 @@
+namespace hangul_scale
+
+// v0.3.0 APIs only. scripts/scale.ps1 swaps in an empty smart_phases for older sources.
+priv fn smart_queries() -> Vec<str> { ["한그", "삭", "성", "서울 역", "gksrmf", "한굴", "ㅎㄱ", "한ㄱ", "한글", "zzqx"] }
+
+@derive(Copy)
+priv struct Ranked { kind: u64, class: u64, start: u64, row: u64, end: u64 }
+
+priv fn kind_rank(kind: hangul.MatchKind) -> u64 {
+    match kind { .Exact => 0, .Initial => 1, .Spacing => 2, .Composing => 3, .Keyboard => 4, .Typo => 5 }
+}
+
+priv fn ranked_before(a: Ranked, b: Ranked) -> bool {
+    if a.kind != b.kind { return a.kind < b.kind }
+    if a.class != b.class { return a.class < b.class }
+    if a.start != b.start { return a.start < b.start }
+    a.row < b.row
+}
+
+// Straightforward top-k: every find() hit, ordered by the public ranking rule, k kept.
+priv fn reference_top(rows: Vec<str>, query: hangul.SmartQuery, k: u64, mut best: Vec<Ranked>) -> u64 {
+    let hits: u64 = 0
+    for row in 0u64..rows.len() {
+        let .Some(hit) = query.find(rows[row]) else { continue }
+        hits += 1
+        let whole = hit.start == 0 && hit.end == rows[row].len()
+        let next = Ranked {
+            kind: kind_rank(hit.kind), class: if whole { 0 } else if hit.start == 0 { 1 } else { 2 },
+            start: hit.start, row: row, end: hit.end
+        }
+        if best.len() == k && !ranked_before(next, best[k - 1]) { continue }
+        if best.len() < k { best.push(next) } else { best[k - 1] = next }
+        let at = best.len() - 1
+        while at > 0 && ranked_before(best[at], best[at - 1]) {
+            let swap = best[at - 1]
+            best[at - 1] = best[at]
+            best[at] = swap
+            at -= 1
+        }
+    }
+    hits
+}
+
+priv fn ranked_checksum(found: Vec<hangul.RankedHit>) -> u64 {
+    let sum: u64 = 0
+    for x in found {
+        sum = sum.wrapping_mul(31).wrapping_add(x.row)
+        sum = sum.wrapping_mul(31).wrapping_add(kind_rank(x.hit.kind))
+        sum = sum.wrapping_mul(31).wrapping_add(x.hit.start)
+        sum = sum.wrapping_mul(31).wrapping_add(x.hit.end)
+    }
+    sum
+}
+
+// Row, kind, start and end of every result, in order.
+priv fn same_top(found: Vec<hangul.RankedHit>, best: Vec<Ranked>) -> bool {
+    if found.len() != best.len() { return false }
+    for i in 0u64..best.len() {
+        let x = found[i]
+        let y = best[i]
+        if x.row != y.row || kind_rank(x.hit.kind) != y.kind || x.hit.start != y.start || x.hit.end != y.end {
+            return false
+        }
+    }
+    true
+}
+
+// Both return the number of calls whose results differ from the reference.
+priv fn time_top(
+    rows: Vec<str>, query: hangul.SmartQuery, best: Vec<Ranked>, reps: u64, mut r: Record
+) -> u64 {
+    let wrong: u64 = 0
+    for _ in 0u64..reps {
+        let s = sample_start()
+        let found = query.top(rows, 10)
+        sample_end(mut r, s)
+        r.count = found.len()
+        r.checksum = ranked_checksum(found)
+        if !same_top(found, best) { wrong += 1 }
+    }
+    wrong
+}
+
+priv fn time_index_top(
+    index: hangul.SmartIndex, query: hangul.SmartQuery, best: Vec<Ranked>, reps: u64, mut r: Record
+) -> u64 {
+    let wrong: u64 = 0
+    for _ in 0u64..reps {
+        let s = sample_start()
+        let found = index.top(query, 10)
+        sample_end(mut r, s)
+        r.count = found.len()
+        r.checksum = ranked_checksum(found)
+        if !same_top(found, best) { wrong += 1 }
+    }
+    wrong
+}
+
+priv fn smart_phases(rows: Vec<str>, reps: u64) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let wrong: u64 = 0
+    let no_typo = hangul.SearchOptions.live()
+    no_typo.typo = false
+
+    let build = record("smart_index_build", "")
+    let probe = hangul.SmartQuery.new("한글", hangul.SearchOptions.strict())
+    for _ in 0u64..reps {
+        let s = sample_start()
+        let built = hangul.SmartIndex.new(rows)
+        sample_end(mut build, s)
+        // Used after the timer stops, so destroying this index is not part of the sample.
+        let _ = built.top(probe, 1).len().black_box()
+    }
+    build.count = rows.len()
+    emit(move build)?
+    let index = hangul.SmartIndex.new(rows)
+
+    for text in smart_queries() {
+        let live = hangul.SmartQuery.new(text, hangul.SearchOptions.live())
+        let plain_query = hangul.SmartQuery.new(text, no_typo)
+        let strict = hangul.SmartQuery.new(text, hangul.SearchOptions.strict())
+        // Straightforward references: every find() hit, ranked, the first 10 kept.
+        let best: Vec<Ranked> = []
+        let hits = reference_top(rows, live, 10, mut best)
+        let plain_best: Vec<Ranked> = []
+        let _ = reference_top(rows, plain_query, 10, mut plain_best)
+        let strict_best: Vec<Ranked> = []
+        let _ = reference_top(rows, strict, 10, mut strict_best)
+
+        let top = record("smart_live_top10", text)
+        wrong += time_top(rows, live, best, reps, mut top)
+        let plain = record("smart_live_no_typo_top10", text)
+        wrong += time_top(rows, plain_query, plain_best, reps, mut plain)
+        let indexed = record("smart_index_live_top10", text)
+        wrong += time_index_top(index, live, best, reps, mut indexed)
+        let indexed_plain = record("smart_index_live_no_typo_top10", text)
+        wrong += time_index_top(index, plain_query, plain_best, reps, mut indexed_plain)
+
+        // Strict options: both top() paths, not timed.
+        if !same_top(strict.top(rows, 10), strict_best) { wrong += 1 }
+        if !same_top(index.top(strict, 10), strict_best) { wrong += 1 }
+        // Strict mode changes no match/no-match decision made by SearchQuery.
+        let prepared = hangul.SearchQuery.new(text)
+        for row in rows {
+            if strict.find(row).is_some() != prepared.find(row).is_some() { wrong += 1; break }
+        }
+
+        let total = record("smart_live_total_hits", text)
+        total.count = hits
+        emit(move top)?
+        emit(move plain)?
+        emit(move indexed)?
+        emit(move indexed_plain)?
+        emit(move total)?
+    }
+    wrong
+}

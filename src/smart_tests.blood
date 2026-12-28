@@ -1,0 +1,229 @@
+namespace hangul
+
+priv fn live(text: str, query: str) -> str {
+    let .Some(h) = SmartQuery.new(query, SearchOptions.live()).find(text) else { return "<none>" }
+    "${h.kind}:${text[h.start..h.end]}".replace("MatchKind.", "")
+}
+
+priv fn strict(text: str, query: str) -> str {
+    let .Some(h) = SmartQuery.new(query, SearchOptions.strict()).find(text) else { return "<none>" }
+    "${h.kind}:${text[h.start..h.end]}".replace("MatchKind.", "")
+}
+
+test "smart literal and initials in both modes" {
+    assert strict("우리 한글", "한글") == "Exact:한글"
+    assert strict("한글", "ㅎㄱ") == "Initial:한글"
+    assert strict("한국", "한ㄱ") == "Initial:한국"
+    assert strict("한글 ㅎㄱ", "ㅎㄱ") == "Exact:ㅎㄱ"
+    assert live("한국", "한글") == "<none>"
+    assert live("Abc abc", "abc") == "Exact:abc"
+    assert strict("ABC", "abc") == "<none>"
+    assert strict("한글 교실", "한그") == "<none>"
+    assert strict("서울 역", "서울역") == "<none>"
+    assert strict("한글", "gksrmf") == "<none>"
+    assert strict("한글", "한굴") == "<none>"
+}
+
+test "smart composing follows two-set typing" {
+    for q in ["ㅎ", "하", "한", "한ㄱ", "한그", "한글"] { assert live("한글", q) != "<none>" }
+    for q in ["ㅅ", "사", "삭", "사고", "사과"] { assert live("사과", q) != "<none>" }
+    assert live("한글 교실", "한그") == "Composing:한글"
+    assert live("사과", "삭") == "Composing:사과"
+    assert live("서울", "성") == "Composing:서울"
+    assert live("서울", "서우") == "Composing:서울"
+    assert live("달기", "닭") == "Composing:달기"
+    assert live("앉아", "앉ㅇ") == "Initial:앉아"
+    assert live("안자", "앉") == "Composing:안자"
+    assert live("서울 역", "서울 여") == "Composing:서울 역"
+    assert live("감사", "ㄳ") == "Composing:감사"
+    assert strict("감사", "ㄳ") == "<none>"
+    assert live("국수", "ㄳ") == "Composing:국수"
+    assert live("ㄳ 국수", "ㄳ") == "Exact:ㄳ"
+    assert live("까", "가") == "<none>"
+    assert live("하", "한") == "<none>"
+    assert live("구", "고") == "<none>"
+}
+
+test "smart spacing keeps original ranges" {
+    assert live("  서울 역  ", "서울역") == "Spacing:서울 역"
+    assert live("서울역", "서울 역") == "Spacing:서울역"
+    assert live("서울\u{3000}역", "ㅅㅇㅇ") == "Spacing:서울\u{3000}역"
+    assert live("서울역", "   ") == "<none>"
+    assert strict("a b", " ") == "Exact: "
+    assert live("서울-역", "서울역") != "Spacing:서울-역"
+}
+
+test "smart keyboard layout both directions" {
+    assert live("한글", "gksrmf") == "Keyboard:한글"
+    assert live("한글", "gksrm") == "Keyboard:한글"
+    assert live("gksrmf 한글", "gksrmf") == "Exact:gksrmf"
+    assert live("say hello", "ㅗ디ㅣㅐ") == "Keyboard:hello"
+    // ASCII that converts to lone jamo only stays English.
+    for q in ["a", "g", "gr", "rt", "xyz"] { assert live("한글 가나 감사 ㅁ", q) == "<none>" }
+    assert live("가나", "rk") == "Keyboard:가"
+}
+
+priv fn only(
+    composing: bool, ignore_spaces: bool, keyboard: bool, typo: bool, text: str, query: str
+) -> bool {
+    let options = SearchOptions {
+        composing: composing, ignore_spaces: ignore_spaces, keyboard: keyboard, typo: typo
+    }
+    SmartQuery.new(query, options).find(text) is .Some(_)
+}
+
+test "smart options act independently" {
+    assert only(true, false, false, false, "사과", "삭")
+    assert !only(false, true, true, true, "사과", "삭")
+    assert only(false, true, false, false, "서울 역", "서울역")
+    assert !only(true, false, true, true, "서울 역", "서울역")
+    assert only(false, false, true, false, "한글", "gksrmf")
+    assert !only(true, true, false, true, "한글", "gksrmf")
+    assert only(false, false, false, true, "한글", "한굴")
+    assert !only(true, true, true, false, "한글", "한굴")
+}
+
+test "smart one keystroke typo" {
+    assert live("우리 한글", "한굴") == "Typo:한글"
+    assert live("한글", "한긁") == "Typo:한글"
+    assert live("한글", "하늘") != "<none>"
+    assert live("한글", "gksrnf") == "Typo:한글"
+    assert live("한글", "핝글") == "Typo:한글"
+    // Swapped adjacent keys: gksrfm.
+    assert live("한글", "한ㄱㄹㅡ") == "Typo:한글"
+    assert live("한국", "한글") == "<none>"
+    assert live("한.글", "한굴") == "<none>"
+    assert live("한 글", "한굴") == "Typo:한 글"
+    // Under four keys.
+    assert live("간", "감") == "<none>"
+    assert live("kitten", "mitten") == "<none>"
+    let long = "가나다라마바사아자차카타파하가나다"
+    assert live(long, "가나다라마바사아자차카타파하가나더") == "<none>"
+}
+
+test "smart ranges over decomposed text and emoji" {
+    let nfd = decompose("😀사과!", .Conjoining)
+    assert live(nfd, "삭") == "Composing:${decompose("사과", .Conjoining)}"
+    assert live(nfd, "사과") == "Exact:${decompose("사과", .Conjoining)}"
+    assert live("😀하\u{11ab}글", "한굴") == "Typo:하\u{11ab}글"
+    assert live("한😀글", "한글") == "<none>"
+    assert live("x\u{0}한", "\u{0}ㅎ") == "Initial:\u{0}한"
+    assert live("", "한") == "<none>"
+    assert live("한", "") == "<none>"
+    assert live("한", "한글날") == "<none>"
+}
+
+test "smart top ranks and bounds results" {
+    let rows: Vec<str> = [
+        "우리 한글", "한굴", "ㅎㄱ", "한글날", "한글", "한 글", "한글", "없음", "환경"
+    ]
+    let query = SmartQuery.new("한글", SearchOptions.live())
+    let all = query.top(rows, 100)
+    let order: Vec<u64> = []
+    for r in all { order.push(r.row) }
+    assert order == [4u64, 6u64, 3u64, 0u64, 5u64, 1u64]
+    let two = query.top(rows, 2)
+    assert two.len() == 2 && two[0] == all[0] && two[1] == all[1]
+    assert query.top(rows, 0).is_empty()
+    assert query.top(rows, std.u64.MAX).len() == 6
+    assert SmartQuery.new("", SearchOptions.live()).top(rows, 5).is_empty()
+    let initials = SmartQuery.new("ㅎㄱ", SearchOptions.strict()).top(rows, 3)
+    assert initials[0].row == 2 && initials[0].hit.kind == .Exact
+    assert initials[1].row == 1 && initials[1].hit.kind == .Initial
+}
+
+test "smart find takes the best kind over an earlier position" {
+    assert live("ㅎ ㄱ 한글", "ㅎㄱ") == "Initial:한글"
+    assert live("한글 한 그", "한그") == "Spacing:한 그"
+    assert live("사과 삭", "삭") == "Exact:삭"
+    assert live("ㅎㄱ 한글 ㅎㄱ", "ㅎㄱ") == "Exact:ㅎㄱ"
+    assert live("한구 한글", "한글") == "Exact:한글"
+    assert live(" 한글", " 한") == "Exact: 한"
+    assert live("국수 ㄱㅅ", "ㄳ") == "Composing:국수"
+}
+
+// top() cuts work off once it holds `k` rows; every k must still be a prefix of the full ranking.
+test "smart top cutoffs match find for every limit" {
+    let rows: Vec<str> = [
+        "없음", "한굴", "우리 한굴", "gksrmf", "한 글", "한그림", "한그", "ㅎㄱ", "환경", "우리 한글",
+        "  한글", "한글날", "한 글날", "사과", "삭", "서울", "서 울", "서울역", "서울 역", "hello",
+        "say hello", "감사", "국수", "한글", "한글", "  ㅎㄱ", "ㅎㄱ", "한글 ", "gksrmf 한글", "한굴",
+        "갤럭시 S24", "갤럭시S24 케이스", "X한글2", "한끌 한글", "한글 한끌"
+    ]
+    let queries: Vec<str> = [
+        "한글", "한그", "ㅎㄱ", "한ㄱ", "삭", "성", "서울 역", "서울역", "gksrmf", "한굴", "ㄳ",
+        "ㅗ디ㅣㅐ", " 한", "hello", "zzqx", "갤럭씨 S24", "X한굴2", "GKSRMF"
+    ]
+    let option_sets: Vec<SearchOptions> = [SearchOptions.live(), SearchOptions.strict()]
+    for options in option_sets {
+        for text in queries {
+            let query = SmartQuery.new(text, options)
+            let all = query.top(rows, std.u64.MAX)
+            let hits: u64 = 0
+            for row in rows { if query.find(row).is_some() { hits += 1 } }
+            assert all.len() == hits
+            for r in all { assert query.find(rows[r.row]) == .Some(r.hit) }
+            for k in 0u64..rows.len() {
+                let some = query.top(rows, k)
+                assert some.len() == std.num.min(k, hits)
+                for i in 0u64..some.len() { assert some[i] == all[i] }
+            }
+        }
+    }
+}
+
+test "smart typo keeps syllable count and needs a real edit" {
+    assert live("날씨", "나라") == "<none>"
+    assert live("한", "하나") == "<none>"
+    assert live("익명", "이가") == "<none>"
+    assert live("날 우리 나랴", "나라") == "Typo:나랴"
+    assert live("앉", "안ㅈ") == "<none>"
+    // Four converted keys are too few to correct; 2-key layout hits and six keys still work.
+    assert live("대가", "work") == "<none>"
+    assert live("가나", "rk") == "Keyboard:가"
+    assert live("한글", "gksrnf") == "Typo:한글"
+}
+
+test "smart typo keeps surrounding letters and digits literal" {
+    assert live("삼성 갤럭시 S24 케이스", "갤럭씨 S24") == "Typo:갤럭시 S24"
+    assert live("아이폰15", "아이퐁15") == "Typo:아이폰15"
+    assert live("X한글2", "X한굴2") == "Typo:X한글2"
+    assert live("X 한글 2", "X한굴2") == "Typo:X 한글 2"
+    assert live("갤럭시S24", "갤럭씨 S24") == "Typo:갤럭시S24"
+    assert live("갤럭시 S25 갤럭시 S24", "갤럭씨 S24") == "Typo:갤럭시 S24"
+    // The letters and digits are exact and case-sensitive; other punctuation never matches.
+    for text in ["갤럭시 S25", "갤럭시 s24", "갤럭시-S24", "갤럭시"] {
+        assert live(text, "갤럭씨 S24") == "<none>"
+    }
+    assert live("X한.글2", "X한굴2") == "<none>"
+    assert live("갤럭시 S24", "갤럭씨-S24") == "<none>"
+    assert live("갤1럭시", "갤1럭씨") == "<none>"
+    // Four keys are counted in the Hangul alone.
+    assert live("X간2", "X감2") == "<none>"
+    assert only(false, false, false, true, "갤럭시 S24", "갤럭씨 S24")
+    assert !only(false, false, false, true, "갤럭시S24", "갤럭씨 S24")
+    assert only(false, true, false, true, "갤럭시S24", "갤럭씨 S24")
+    assert !only(true, true, true, false, "갤럭시 S24", "갤럭씨 S24")
+    assert strict("갤럭시 S24", "갤럭씨 S24") == "<none>"
+    let nfd = decompose("😀갤럭시 S24!", .Conjoining)
+    assert live(nfd, "갤럭씨 S24") == "Typo:${decompose("갤럭시 S24", .Conjoining)}"
+}
+
+test "smart keyboard assumes caps lock for all capitals" {
+    assert live("한글", "GKSRMF") == "Keyboard:한글"
+    assert live(decompose("한글", .Conjoining), "GKSRMF") == "Keyboard:${decompose("한글", .Conjoining)}"
+    assert live("한끌", "GKSRMF") == "Keyboard:한끌"
+    assert live("한글 한끌", "GKSRMF") == "Keyboard:한글"
+    assert live("한끌 한글", "GKSRMF") == "Keyboard:한끌"
+    assert live("한글 한그", "gksrm") == "Keyboard:한글"
+    assert live("한 글 한글", "gksrmf") == "Keyboard:한 글"
+    assert live("사과 삭", "tkr") == "Keyboard:사과"
+    // Mixed case means Shift was typed on purpose.
+    assert live("한끌 한글", "gksRmf") == "Keyboard:한끌"
+    assert live("GKSRMF 한글", "GKSRMF") == "Exact:GKSRMF"
+    assert live("간", "RKS") == "Keyboard:간"
+    assert live("가", "RK") == "<none>"
+    assert strict("한글", "GKSRMF") == "<none>"
+    assert only(false, false, true, false, "한글", "GKSRMF")
+    assert !only(true, true, false, true, "한글", "GKSRMF")
+}

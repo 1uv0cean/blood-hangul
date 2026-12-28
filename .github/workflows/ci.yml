@@ -67,7 +67,7 @@ jobs:
           if ($LASTEXITCODE) { Write-Output $json; exit $LASTEXITCODE }
           $report = ($json -join [Environment]::NewLine) | ConvertFrom-Json
           $cases = @($report.benchmarks | ForEach-Object { $_.name } | Sort-Object -Unique)
-          if (!$report.ok -or $cases.Count -lt 41) { throw 'Expected at least 41 distinct benchmark results.' }
+          if (!$report.ok -or $cases.Count -lt 44) { throw 'Expected at least 44 distinct benchmark results.' }
           Write-Output "Measured $($cases.Count) distinct benchmark cases."
           $table = @('## Hangul benchmarks', '', 'Short CI run. Timings vary with the runner. CI checks case coverage and allocations.', '',
             '| Case | Median ns/op | Allocations/op | Heap bytes/op |', '| --- | ---: | ---: | ---: |')
@@ -77,12 +77,20 @@ jobs:
             $table += "| $case | $([Math]::Round($s.median_ns_per_iter, 2)) | $($s.allocs_per_iter) | $($s.heap_bytes_per_iter) |"
           }
           $table | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
-          foreach ($case in 'particle_4096', 'list_index_reuse', 'large_common', 'large_rare', 'large_absent', 'mixed_prepared') {
+          foreach ($case in 'particle_4096', 'list_index_reuse', 'large_common', 'large_rare', 'large_absent', 'mixed_prepared', 'smart_prepared') {
             $rows = @($report.benchmarks | Where-Object name -EQ "hangul_bench.bench_$case")
             if ($rows.Count -ne 1 -or $rows[0].stats.allocs_per_iter -ne 0) {
               throw "Expected a zero-allocation benchmark for $case."
             }
           }
+
+      - name: Cross-check ranked results with and without an index
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:BLOOD_TOOLCHAIN = 'local'
+          $env:BLOOD_CC = (Get-Command clang.exe -CommandType Application).Source
+          ./scripts/scale.ps1 -Blood "$pwd/.cache/blood/0.0.25/bin/blood.exe" -Rows 5000 -Reps 1
 
   web:
     runs-on: ubuntu-24.04

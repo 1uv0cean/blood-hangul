@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/1uv0cean/blood-hangul/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1uv0cean/blood-hangul/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/1uv0cean/blood-hangul?color=dc1f3a)](https://github.com/1uv0cean/blood-hangul/releases/latest) [![License](https://img.shields.io/badge/license-MIT-232323)](LICENSE)
 
-**Highlight Korean search results as users type.** Mix initials and syllables, even when the source stores a syllable as separate Unicode characters. The returned byte range slices the original string. The same package handles Korean particles, two-set typing and jamo conversion.
+**Keep 한글 in the results while someone types ㅎ → 하 → 한 → 한ㄱ → 한그 → 한글.** Rank exact matches ahead of suggestions and highlight the original bytes, even when a syllable is stored as separate Unicode characters. The same Blood package handles Korean particles, two-set typing and jamo conversion.
 
 Written in [Blood](https://github.com/anomalyco/blood/tree/v0.0.25). No external dependencies, host permissions or API keys.
 
@@ -16,17 +16,19 @@ Written in [Blood](https://github.com/anomalyco/blood/tree/v0.0.25). No external
 | `한ㄱ` · a syllable and an initial | **한글** 교실 | **한국**어 사전 | — |
 | `한글` · two full syllables | **한글** 교실 | — | — |
 
+Try `한그` while the last syllable is still being composed, `gksrmf` with the wrong keyboard layout, or `한굴` with one mistyped key. Live search explains each result. Your app decides whether to offer it.
+
 ## Install
 
 In a Blood 0.0.25 project, run
 
 ```sh
-blood pkg add github:1uv0cean/blood-hangul@v0.2.0 --name hangul
+blood pkg add github:1uv0cean/blood-hangul@v0.3.0 --name hangul
 ```
 
 Starting from scratch? Run `blood new my_app` and `cd my_app` first. Keep `package.lock` with your app. See [toolchain setup](CONTRIBUTING.md#toolchain) for local installs.
 
-## Highlight the part that matched
+## Rank results and highlight the original text
 
 Replace `main.blood` in `my_app` with this example. Run `blood run` to print `한글` and `한국`.
 
@@ -34,33 +36,37 @@ Replace `main.blood` in `my_app` with this example. Run `blood run` to print `�
 namespace my_app
 
 pub fn main() {
-    let query = hangul.SearchQuery.new("한ㄱ")
     let titles: Vec<str> = ["한글 교실", "한국어 사전", "환경 보고서"]
-    for title in titles {
-        if query.find(title) is .Some(hit) {
-            let _ = dbg(title[hit.start..hit.end].clone())
-        }
+    let query = hangul.SmartQuery.new("한ㄱ", hangul.SearchOptions.live())
+    for result in query.top(titles, 5) {
+        let title = titles[result.row]
+        let hit = result.hit
+        let _ = dbg(title[hit.start..hit.end].clone())
     }
-    assert hangul.find_match("한국어", "한글") == .None
-    assert hangul.with_particle("서울", .Direction) == .Some("서울로")
-    assert hangul.with_particle("부산", .Direction) == .Some("부산으로")
-    assert hangul.from_keys("dkssud") == "안녕"
+    let partial = hangul.SmartQuery.new("한그", hangul.SearchOptions.live())
+    assert partial.find("한글") is .Some(_)
+    assert hangul.find_match("한글", "한그") == .None
 }
 ```
 
-`hit.start` and `hit.end` are UTF-8 byte offsets, with the end excluded. If a title contains `한` stored as three jamo instead of a single `한`, the same query finds it and the slice retains the original bytes.
+`result.row` is the original zero-based row number. `hit.start` and `hit.end` are UTF-8 byte offsets, with the end excluded. If a title contains `한` stored as three jamo instead of a single `한`, the same query finds it and the slice retains the original bytes.
+
+Read `hit.kind` before displaying a suggestion. A layout or typo match is a candidate, so keep the user's input intact. The [search options](docs/API.md#ranked-search) let you enable each behavior independently.
 
 ## Pick a search method
 
 | Task | Use | Result |
 | --- | --- | --- |
+| Suggest up to five results while typing | `SmartQuery.new(input, SearchOptions.live()).top(rows, 5)` | Ranked rows, original ranges and match reasons |
+| Search the same list after every edit | `SmartIndex.new(rows)` then `index.top(query, 5)` | The same ranked hits with a reusable snapshot |
+| Check one label with selected options | `SmartQuery.new(input, options).find(label)` | A `SearchHit` or `None` |
 | Offer a fix when an input method joins two initials | `expand_initial_clusters("ㄳ")` | `ㄱㅅ` for a second search. The original query stays literal. |
 | Highlight a match once | `find_match("😀한글", "한ㄱ")` | `Some(Match { start: 4, end: 10 })` |
 | Filter many rows by one query | `SearchQuery.new("한ㄱ")` | Reuse `find` for ranges or `matches` for a boolean |
 | Match only the initials of both strings | `contains_initials("한국", "한글")` | `true` because both produce `ㅎㄱ` |
 | Repeatedly search a stable list by initials | `InitialIndex.new(rows)` | `count` or `find_all` with zero-based row numbers |
 
-**Upgrading from v0.1.1?** Existing initials APIs still match an empty query to every row. The new highlighting API returns no match for an empty query. Rebuild `InitialIndex` after editing or reordering the list.
+**Upgrading from v0.2.0?** Existing calls keep their behavior. Use `SearchQuery` for exact syllables mixed with initials. Empty queries match every row in the initials APIs and no rows in the highlighting APIs. Rebuild either index after editing or reordering the list. See [when to build an index](docs/API.md#choosing-an-index).
 
 ## More examples
 

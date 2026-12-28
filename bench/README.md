@@ -54,6 +54,8 @@ The long strings alternate repetitions of 대한민국 and 한글학교. The mix
 
 These lists use a linear scan. Some measurements regressed, including collecting positions on the smaller list. Timings also varied within versions. For example, the four v0.2.0 runs of the last row ranged from 68.86 to 131.57 µs. The 10,000-row position runs ranged from 1.30 to 2.73 µs. Treat small changes cautiously. The CSV includes all runs, controls and slowdowns.
 
+For a manual million-row run with its own harness, see [the large-list benchmark](large/README.md).
+
 ## Reproduce
 
 Use a checkout of v0.2.0 with the original v0.1.1 tag available. Follow the [toolchain instructions](../CONTRIBUTING.md#toolchain). To run only the current version with Blood on PATH, run

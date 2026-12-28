@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/1uv0cean/blood-hangul/compare/v0.2.0...v0.3.0) · 2026-12-28
+
+- Added [`SmartQuery`](docs/API.md#ranked-search) for Korean typeahead. Choose composition, space handling, keyboard layout recovery and single-key typo suggestions independently.
+- Added ranked results with the original row number, UTF-8 byte range and match reason. Existing `SearchQuery`, `find_match` and `InitialIndex` calls keep their behavior.
+- Added `SmartIndex` for repeated ranked searches, optional Caps Lock recovery and typo suggestions that preserve surrounding ASCII letters and digits.
+- Updated the [playground](https://1uv0cean.github.io/blood-hangul/?lang=en) and [Blood example](examples/main.blood) to show live suggestions alongside strict matching.
+- Added two-set typing checks through every modern Hangul syllable and a [large-list benchmark](bench/README.md).
+
 ## [0.2.0](https://github.com/1uv0cean/blood-hangul/compare/v0.1.1...v0.2.0) · 2026-12-28
 
 - `find_match` and `SearchQuery` match a mix of initials and complete syllables. They return the first matching half-open UTF-8 byte range in the unchanged source. An empty query returns `None`.

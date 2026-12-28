@@ -3,6 +3,8 @@ namespace hangul_web
 
 // Per-argument limit in UTF-8 bytes. Mirrored in web/engine.mjs.
 priv const MAX_INPUT: u64 = 4096
+// The playground's 30 rows of 120 scalars fit in this many bytes. Mirrored in web/engine.mjs.
+priv const MAX_ROWS_INPUT: u64 = 16384
 
 // Negative results. -1 means "no result" (no match, or unknown particle ending).
 priv const NONE: i32 = -1
@@ -64,6 +66,80 @@ pub fn find(text: [u8], query: [u8]) -> i64 {
         }
     } catch {
         std.Malformed { .. } => BAD_UTF8.to_i64()
+    }
+    result
+}
+
+// Bits of `flags`, mirrored in web/engine.mjs.
+priv fn options(flags: u32) -> hangul.SearchOptions {
+    hangul.SearchOptions {
+        composing: (flags & 1) != 0,
+        ignore_spaces: (flags & 2) != 0,
+        keyboard: (flags & 4) != 0,
+        typo: (flags & 8) != 0
+    }
+}
+
+// Index into KINDS in web/engine.mjs.
+priv fn kind_code(kind: hangul.MatchKind) -> u32 {
+    match kind {
+        .Exact => 0,
+        .Initial => 1,
+        .Spacing => 2,
+        .Composing => 3,
+        .Keyboard => 4,
+        .Typo => 5
+    }
+}
+
+/// Best smart hit as `kind << 40 | start << 20 | end`, or a negative code.
+@export("hangul_smart_find")
+pub fn smart_find(text: [u8], query: [u8], flags: u32) -> i64 {
+    if text.len() > MAX_INPUT || query.len() > MAX_INPUT { return TOO_LONG.to_i64() }
+    let result = try {
+        let prepared = hangul.SmartQuery.new(std.bytes.to_str(query)?, options(flags))
+        match prepared.find(std.bytes.to_str(text)?) {
+            .Some(hit) => ((kind_code(hit.kind).to_u64() << 40) | (hit.start << 20) | hit.end).to_i64(),
+            .None => NONE.to_i64()
+        }
+    } catch {
+        std.Malformed { .. } => BAD_UTF8.to_i64()
+    }
+    result
+}
+
+// Every row ends with a newline, so empty rows keep their ids.
+priv fn split_rows(text: str) -> Vec<str> {
+    let bytes: [u8] = text
+    let rows: Vec<str> = []
+    let start: u64 = 0
+    for i in 0u64..bytes.len() {
+        if bytes[i] == 10 {
+            rows.push(text[start..i].clone())
+            start = i + 1
+        }
+    }
+    rows
+}
+
+priv fn ranked(rows: str, query: str, flags: u32, limit: u64, mut out: [u8]) -> i32 {
+    let prepared = hangul.SmartQuery.new(query, options(flags))
+    let lines = std.text.Builder.new()
+    for found in prepared.top(split_rows(rows), limit) {
+        lines.push_str("${found.row} ${found.hit.start} ${found.hit.end} ${kind_code(found.hit.kind)}\n")
+    }
+    emit(lines.finish(), mut out)
+}
+
+/// SmartQuery.top over newline-terminated `rows`. Writes one `row start end kind` line per hit,
+/// best first, and returns the length, or a negative code.
+@export("hangul_smart_top")
+pub fn smart_top(rows: [u8], query: [u8], flags: u32, limit: u32, mut out: [u8]) -> i32 {
+    if rows.len() > MAX_ROWS_INPUT || query.len() > MAX_INPUT { return TOO_LONG }
+    let result = try {
+        ranked(std.bytes.to_str(rows)?, std.bytes.to_str(query)?, flags, limit.to_u64(), mut out)
+    } catch {
+        std.Malformed { .. } => BAD_UTF8
     }
     result
 }

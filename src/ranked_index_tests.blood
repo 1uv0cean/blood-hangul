@@ -1,0 +1,105 @@
+namespace hangul
+
+priv fn option_sets() -> Vec<SearchOptions> {
+    let out: Vec<SearchOptions> = []
+    for bits in 0u64..16u64 {
+        out.push(SearchOptions {
+            composing: bits & 1 != 0, ignore_spaces: bits & 2 != 0,
+            keyboard: bits & 4 != 0, typo: bits & 8 != 0
+        })
+    }
+    move out
+}
+
+// Checks every option set, and that no row is filtered out or ranked behind what find() reports.
+priv fn check(rows: Vec<str>, index: SmartIndex, text: str) -> bool {
+    for options in option_sets() {
+        let query = SmartQuery.new(text, options)
+        let needs_list = query_needs(query)
+        for i in 0u64..rows.len() {
+            let .Some(hit) = query.find(rows[i]) else { continue }
+            let .Some(kind) = best_possible(index.signatures[i], needs_list, .Typo) else { return false }
+            if kind > hit.kind { return false }
+        }
+        for limit in [0u64, 1, 2, 7, 10000] {
+            if index.top(query, limit) != query.top(rows, limit) { return false }
+        }
+    }
+    true
+}
+
+test "index equals top on tricky queries" {
+    let rows: Vec<str> = [
+        "", " ", "\u{3000}\t", "한글", "한글", "우리 한글 교실", "한 글", "  서울 역  ", "서울역", "서울-역", "서울",
+        "사과", "국수", "감사", "ㄳ 국수", "ㅎㄱ", "달기", "닭갈비", "앉아", "안자", "까", "하", "gksrmf 한글", "say hello",
+        "ㅗ디ㅣㅐ", "Abc abc", "ABC", "a b", "한글 😀", "👩‍💻 사과 농장", "!?.,", "ㅏㅑㅓ", "ㄱㅅ", "값싼 시장", "괜찮은 카페",
+        decompose("한글 서울역", .Conjoining), "\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}",
+        "\u{1112} \u{1161}", "\u{1112}", "\u{1161}\u{11ab}", "하\u{11ab}글", "café 카페", "한🙂글",
+        "갤럭시 S24", "갤럭시 S25", "아이폰15", "X한글2", "날씨", "우리 나랴", "GKSRMF"
+    ]
+    let index = SmartIndex.new(rows)
+    let queries = [
+        "", " ", "   ", "ㅎ", "하", "한", "한ㄱ", "한그", "한글", "ㅎㄱ", "ㅅㅇ", "ㅅㅇㅇ", "사", "삭", "사고", "사과", "성", "서우",
+        "닭", "앉", "앉ㅇ", "ㄳ", "ㅄ", "ㄺ", "서울 여", "서울역", "서울 역", "gksrmf", "gksrm", "ㅗ디ㅣㅐ", "한굴", "한ㄹ", "핝글",
+        "한글교실", "글한", "닭갈빙", "abc", "a b", "hello", "😀", "!", "ㅏ", "가", "rk", "zzqx", "a", "gr", "값싼", "괞찮은",
+        "\u{1112}\u{1161}\u{11ab}", "\u{1112}", "\u{11ab}", "한\u{1100}", "읽기", "café", "가나다라마바사아자차카타파하가나다라",
+        "갤럭씨 S24", "아이퐁15", "X한굴2", "나라", "GKSRMF"
+    ]
+    for q in queries { assert check(rows, index, q) }
+}
+
+priv fn step(seed: u64) -> u64 {
+    seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+}
+
+test "index equals top on random mixed text" {
+    let atoms: Vec<str> = [
+        "한", "글", "하", "그", "ㅎ", "ㄱ", "ㅅ", "ㄳ", "ㅏ", "사", "삭", "과", "닭", "달", "기", "값", "가", "까", "서", "울", "역",
+        "\u{1112}", "\u{1161}", "\u{11ab}", "g", "k", "s", "r", "m", "f", "R", " ", "  ", "\u{3000}", "-", "😀", "1"
+    ]
+    let rows: Vec<str> = []
+    let seed: u64 = 7
+    for _ in 0u64..60u64 {
+        let text = std.text.Builder.new()
+        seed = step(seed)
+        for _ in 0u64..(seed >> 33) % 9 {
+            seed = step(seed)
+            text.push_str(atoms[(seed >> 33) % atoms.len()])
+        }
+        rows.push(text.finish())
+    }
+    let index = SmartIndex.new(rows)
+    for n in 0u64..400u64 {
+        let text = std.text.Builder.new()
+        seed = step(seed)
+        for _ in 0u64..1 + (seed >> 33) % 4 {
+            seed = step(seed)
+            text.push_str(atoms[(seed >> 33) % atoms.len()])
+        }
+        let query = text.finish()
+        assert check(rows, index, query)
+        // Keystroke prefixes and one-key edits of real rows exercise composing and typo matching.
+        let keys = to_keys(rows[n % rows.len()])
+        if keys.len() >= 5 && all_ascii(keys) {
+            seed = step(seed)
+            let cut = 4 + (seed >> 33) % (keys.len() - 4)
+            assert check(rows, index, from_keys(keys[0..cut]))
+            seed = step(seed)
+            let at = (seed >> 33) % keys.len()
+            assert check(rows, index, from_keys("${keys[0..at]}${keys[at + 1..keys.len()]}"))
+            // Adjacent swaps are what the gap between the two typo fragments is for.
+            for i in 0u64..keys.len() - 1 {
+                let swapped = "${keys[0..i]}${keys[i + 1..i + 2]}${keys[i..i + 1]}${keys[i + 2..keys.len()]}"
+                if n < 60 { assert check(rows, index, from_keys(swapped)) }
+            }
+        }
+    }
+}
+
+test "index is a snapshot" {
+    let rows: Vec<str> = ["한글"]
+    let index = SmartIndex.new(rows)
+    rows[0] = "사과"
+    let hits = index.top(SmartQuery.new("한글", SearchOptions.live()), 5)
+    assert hits.len() == 1 && hits[0].row == 0
+}

@@ -117,3 +117,18 @@ test('expanding an IME cluster is optional and preserves all other scalars', () 
   assert.equal(engine.expandInitialClusters('ㄳ'.repeat(1365)), 'ㄱㅅ'.repeat(1365));
   assert.throws(() => engine.expandInitialClusters('ㄳ'.repeat(1366)), RangeError);
 });
+
+test('repeated ranked lookups reuse wasm memory after warmup', () => {
+  const rows = ['한글', 'gksrmf', '갤럭시 S24', '서울 역', '한글 교실', '한글'.normalize('NFD'), '감사'];
+  const queries = ['ㅎㄱ', '한그', '한굴', 'GKSRMF', 'gksrmf', '갤럭씨 S24', 'ㄳ', '서울역', 'zzqx'];
+  const run = () => {
+    for (const query of queries) {
+      engine.smartFind(rows[0], query);
+      engine.top(rows, query);
+    }
+  };
+  for (let i = 0; i < 32; i++) run();
+  const size = instance.exports.memory.buffer.byteLength;
+  for (let i = 0; i < 1200; i++) run();
+  assert.equal(instance.exports.memory.buffer.byteLength, size);
+});
