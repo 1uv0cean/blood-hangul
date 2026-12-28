@@ -83,15 +83,21 @@ Read `hit.kind` before displaying a suggestion. A layout or typo match is a cand
 
 `from_keys` translates every ASCII letter. Offer it as a suggestion when English might be intentional. See the [API notes](docs/API.md) for limits on round trips, case sensitivity and input boundaries.
 
-## Performance on a list of 10,000 labels
+## Performance on a million labels
 
-With an existing index, collecting the row numbers for `ㅎㄱ` and `ㅅㅇ` in alternating queries took **1.55 µs per query** in v0.2.0, down from 201.48 µs in v0.1.1. Building the index and counting the first matches cost **2.08 ms**, up from 1.52 ms. Use it for repeated lookups.
+These are median times for the best ten results with all four search options enabled. The two paths return identical row numbers, reasons and source ranges.
 
-For mixed searches like `한ㄱ`, a prepared query scanned all 10,000 rows in 1.26 ms with zero measured allocations during the scan. These are native measurements from one Windows laptop. See the [workloads, regressions, memory costs and raw data](bench/README.md).
+| Query | Prepared `SmartQuery` | Reused `SmartIndex` |
+| --- | ---: | ---: |
+| `한글` · complete | 229.35 ms | 29.52 ms |
+| `한그` · still composing | 269.29 ms | 75.26 ms |
+| `한굴` · one wrong key | 1013.73 ms | 138.12 ms |
+
+The index took **336.28 ms** to build and requested **132.15 MiB** in cumulative heap allocations. Use it when the same list receives repeated queries. The measurements cover ten samples per query on one Windows laptop with synthetic data. See the [full benchmark, limitations and downloads](bench/README.md).
 
 ## Verification
 
-The [reference tests](src/oracle_tests.blood) compare all **11,172 modern Hangul syllables** against independent jamo and keyboard tables. The [example app](examples/main.blood) exercises the public package. The [browser demo](https://1uv0cean.github.io/blood-hangul/?lang=en) runs the library compiled to WebAssembly and processes input locally.
+The [reference tests](src/oracle_tests.blood) cover **11,172 modern Hangul syllables**. The [typing tests](web/tests/smart.test.mjs) check each of **41,230** intermediate and final states against precomposed and decomposed text, with keyboard and typo recovery disabled. The [example app](examples/main.blood) exercises the public package. The [browser demo](https://1uv0cean.github.io/blood-hangul/?lang=en) runs the library compiled to WebAssembly and processes input locally.
 
 This is an independent community library for [Blood](https://blood-lang.org/). The droplet with ㅎ and the lettering are original artwork for this project.
 

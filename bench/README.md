@@ -1,4 +1,65 @@
-# blood-hangul benchmarks · v0.2.0
+# blood-hangul benchmarks · v0.3.0
+
+[Reproduce the run](large/README.md) · [170 timing rows (CSV)](results/v0.3.0.csv) · [Raw runs, environment and CSV](https://github.com/1uv0cean/blood-hangul/releases/download/v0.3.0/blood-hangul-benchmarks-v0.3.0.zip) · [한국어](../docs/USAGE.ko.md#성능-측정)
+
+## Ranked search over one million labels
+
+With a prepared query for `한글`, retrieving the best ten hits took **229.35 ms** scanning the list and **29.52 ms** reusing a `SmartIndex`. The query `한굴` needed typo correction and took **138.12 ms** with the index. Both paths returned the same rows, match kinds and UTF-8 spans as independently ranking every `find` hit.
+
+Building the snapshot took **336.28 ms** and requested **132.15 MiB** of heap allocations. This includes the row copy and the 64-byte filter per row. A one-off lookup pays that cost before searching. For repeated queries like `한글` on this list, the measured break-even was about **2 searches** including construction. Rebuild after edits or reordering.
+
+All times below are **milliseconds per top-10 call**. Query preparation and index construction are separate from the timed search. The two rightmost columns disable only `typo`, which can change the number of hits. The reuse factor divides the direct time by the indexed time for the same live query.
+
+| Input | Live hits | Direct | Indexed | Reuse factor | Direct, typo off | Indexed, typo off |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `한그` | 118,963 | 269.29 | 75.26 | 3.58× | 280.71 | 68.62 |
+| `삭` | 59,533 | 404.65 | 62.69 | 6.45× | 450.90 | 67.15 |
+| `성` | 207,331 | 249.81 | 25.23 | 9.90× | 221.46 | 24.75 |
+| `서울 역` | 4,228 | 212.56 | 8.23 | 25.82× | 208.00 | 8.85 |
+| `gksrmf` | 118,963 | 596.54 | 80.83 | 7.38× | 620.20 | 78.69 |
+| `한굴` | 118,963 | 1013.73 | 138.12 | 7.34× | 522.84 | 27.72 |
+| `ㅎㄱ` | 178,327 | 240.93 | 62.02 | 3.88× | 246.90 | 58.54 |
+| `한ㄱ` | 178,327 | 238.70 | 54.84 | 4.35× | 236.63 | 57.46 |
+| `한글` | 118,963 | 229.35 | 29.52 | 7.77× | 193.28 | 31.66 |
+| `zzqx` | 0 | 424.28 | 5.18 | 81.87× | 366.30 | 5.58 |
+
+`zzqx` has no matches, so the filters can rule out every row cheaply. Common initials leave more candidates. Long rows can fill the filters and reduce the benefit. The index still checks a linear number of row signatures. These timings do not measure UI latency.
+
+## Initials only
+
+The first three timing columns measure the same **unindexed** operation in ms. Each version checks every row for one initials substring. The last column shows a separate operation on an existing `InitialIndex`, including materializing all the matching row numbers. Building that index took 256.49 ms in v0.3.0.
+
+| Query | Hits | v0.2.0 scan | v0.3.0 scan | es-hangul 2.4.0 scan | v0.3.0 indexed find_all |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `ㅎㄱ` | 178,327 | 195.33 | 159.52 | 1469.82 | 0.42 |
+| `ㅅㅇ` | 164,851 | 228.59 | 174.12 | 1779.12 | 0.33 |
+| `ㄷㄱㅂ` | 59,619 | 205.28 | 178.83 | 2021.82 | 4.32 |
+| `ㅃㅉ` | 0 | 155.86 | 160.35 | 2035.78 | 0.0001 |
+
+The [Node comparison](interop/run.mjs) calls `getChoseong` with `keepNonHangul: true` on the same bytes. All four counts and ordered row-number checksums agreed. The Node v22.16.0 run uses JIT compilation and the Blood binary uses ahead-of-time compilation. This compares only a full scan of this corpus, with five Node samples per query. It does not establish an overall ranking of libraries.
+
+## Classic mixed search
+
+Each prepared `SearchQuery` scans every row. The third query includes a trailing ASCII space after 서울. Both versions use the same classic search source. Timings varied between rounds, so small differences should be treated with caution.
+
+| Query | Hits | v0.2.0 ms | v0.3.0 ms |
+| --- | ---: | ---: | ---: |
+| `한ㄱ` | 178,327 | 149.99 | 141.46 |
+| `한글` | 118,963 | 138.70 | 137.33 |
+| `서울 ` | 52,527 | 143.70 | 138.83 |
+| `zzqx` | 0 | 145.96 | 138.59 |
+
+## How to read the data
+
+- The [source snapshot](https://github.com/1uv0cean/blood-hangul/tree/39a45723e95d6dbd2e41457b38617a5811d9f067) was built with Blood 0.0.25 and Clang 21.1.8 on a Windows 11 x64 laptop with an Intel Core Ultra 5 125U. The [generator](large/corpus.blood) emits deterministic synthetic labels with NFD text, repeats, numbers, spaces and emoji. The unsigned 64-bit corpus checksum is `11469703647325741729`.
+- Each native timing is the median of the ten per-call samples pooled from two rounds of five. The execution order was v0.3.0 / v0.2.0, then v0.2.0 / v0.3.0. Each CSV row gives a single round's minimum and median. Generation and untimed checks are separate. Timing can vary across machines and workloads.
+- The process peaked at **301.88 MiB** across the native runs. This includes the corpus, allocator and benchmark runtime. The heap counter tracks cumulative bytes requested during an operation. Neither measure isolates live index memory.
+- The ZIP includes four raw JSONL files, `results.json` with source digests, `results.csv`, `interop-es-hangul.json` and a separate `microbench.json` with 44 `blood bench` cases (21 samples, 80 ms warmup, 300 ms minimum). The last file uses the smaller [10,000-label fixture](scale.blood) for [ranked cases](smart.blood).
+- ZIP SHA-256 is `b680dbac6f9446d6240aa992214a39a028c662bb11b02e72e687ffb3ac225906`.
+
+---
+
+## Earlier results for v0.2.0
 
 [All 80 rows (CSV)](results/v0.2.0.csv) · [Eight raw JSON runs and the CSV](https://github.com/1uv0cean/blood-hangul/releases/download/v0.2.0/blood-hangul-benchmarks-v0.2.0.zip) · [한국어 요약](../docs/USAGE.ko.md#성능-측정) · [v0.1.1 report](https://github.com/1uv0cean/blood-hangul/blob/v0.1.1/bench/README.md)
 
@@ -54,9 +115,7 @@ The long strings alternate repetitions of 대한민국 and 한글학교. The mix
 
 These lists use a linear scan. Some measurements regressed, including collecting positions on the smaller list. Timings also varied within versions. For example, the four v0.2.0 runs of the last row ranged from 68.86 to 131.57 µs. The 10,000-row position runs ranged from 1.30 to 2.73 µs. Treat small changes cautiously. The CSV includes all runs, controls and slowdowns.
 
-For a manual million-row run with its own harness, see [the large-list benchmark](large/README.md).
-
-## Reproduce
+## Reproduce the v0.2.0 comparison
 
 Use a checkout of v0.2.0 with the original v0.1.1 tag available. Follow the [toolchain instructions](../CONTRIBUTING.md#toolchain). To run only the current version with Blood on PATH, run
 
