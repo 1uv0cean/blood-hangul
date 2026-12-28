@@ -21,10 +21,8 @@ public class Main extends Activity {
         "const h=window.__h,hits=[...document.querySelectorAll('#hits .text')].map(n=>({text:n.textContent," +
         "marks:[...n.querySelectorAll('mark')].map(m=>m.textContent)}));" +
         "if(!h.scrolled&&hits.length){q.scrollIntoView({block:'start'});h.scrolled=true}" +
-        "const r=q.getBoundingClientRect();" +
         "return JSON.stringify({version:document.querySelector('.release span')?.textContent,value:q.value,focused:document.activeElement===q,hits,trusted:h.trusted," +
-        "untrusted:h.untrusted,composing:h.composing,ended:h.ended,inner:innerWidth," +
-        "rect:[r.left,r.top,r.width,r.height]})})()";
+        "untrusted:h.untrusted,composing:h.composing,ended:h.ended})})()";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;
@@ -48,10 +46,7 @@ public class Main extends Activity {
                 web.evaluateJavascript(OBSERVE, new ValueCallback<String>() {
                     @Override
                     public void onReceiveValue(String json) {
-                        int[] at = new int[2];
-                        web.getLocationOnScreen(at);
-                        String line = at[0] + " " + at[1] + " " + web.getWidth() + " " + json;
-                        if (!line.equals(last)) Log.i("HANGUL", last = line);
+                        if (json != null && !json.equals(last)) Log.i("HANGUL", last = json);
                     }
                 });
                 handler.postDelayed(this, 200);
