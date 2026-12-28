@@ -1,6 +1,6 @@
 // Compile the same package as the native examples. Only the bridge exports a C ABI.
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,7 +32,13 @@ try {
   if (run.error) throw run.error;
   if (run.status !== 0) throw new Error('Blood failed to build the WebAssembly module.');
   cpSync(join(stage, 'hangul.wasm'), join(output, 'hangul.wasm'));
-  for (const name of ['index.html', 'mark.svg', 'wordmark.svg', 'assembly.svg', 'share.png', 'style.css', 'app.mjs', 'engine.mjs']) {
+  // Chrome can refetch an external favicon on history.replaceState (language switches).
+  const icon = readFileSync(join(root, 'web/mark.svg')).toString('base64');
+  const html = readFileSync(join(root, 'web/index.html'), 'utf8');
+  const page = html.replace('href="./mark.svg"', `href="data:image/svg+xml;base64,${icon}"`);
+  if (page === html) throw new Error('No favicon link found in the playground.');
+  writeFileSync(join(output, 'index.html'), page);
+  for (const name of ['mark.svg', 'wordmark.svg', 'assembly.svg', 'share.png', 'style.css', 'app.mjs', 'engine.mjs']) {
     cpSync(join(root, 'web', name), join(output, name));
   }
 } finally {

@@ -136,7 +136,7 @@ async function check(browser, url) {
     assert.equal(await field('manual-text'), expected);
     await click('#manual button');
   }
-  assert.equal(requests.length, loaded, 'interaction triggered a network request');
+  assert.deepEqual(requests.slice(loaded), [], 'interaction triggered a network request');
   assert.equal(page.url(), url);
   assert.deepEqual(errors, []);
   console.log(browserType.name() + ' OK | ' + (live ? 'Pages' : 'local') +
