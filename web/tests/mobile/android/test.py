@@ -97,7 +97,7 @@ def tap(point):
     adb('shell', 'input', 'tap', str(point[0]), str(point[1]))
 
 
-def focus():
+def focus(value):
     # Slow emulator boots sometimes show a System UI wait dialog over the app. Wait for
     # System UI only. An app or keyboard failure must still fail the test.
     for attempt in range(5):
@@ -112,7 +112,8 @@ def focus():
             print('Waiting for accessibility after boot:', error, flush=True)
             time.sleep(3)
             continue
-        field = nodes.find(".//node[@package='dev.hanguldroid'][@class='android.widget.EditText'][@text='ㅎㄱ']")
+        field = next((node for node in nodes.iter('node') if node.get('package') == 'dev.hanguldroid'
+                      and node.get('class') == 'android.widget.EditText' and node.get('text') == value), None)
         if field is not None:
             left, top, right, bottom = map(int, re.findall(r'\d+', field.get('bounds')))
             if right > left and bottom > top:
@@ -162,6 +163,37 @@ def press(points, key, value, mark=None):
     return page
 
 
+def check_limit():
+    # Use actual taps even for the prefix. The final ㅎ at position 120 must still compose to 한.
+    focus(TARGET)
+    wait('keyboard reopened', lambda: frame('ime'), 30)
+    time.sleep(1)
+    points = keyboard_points()
+    base = TARGET + ' '
+    first = press(points, 'space', base, TARGET)
+    x, y = points['ㅎ']
+    repeats = 120 - len(base)
+    for at in range(0, repeats, 12):
+        n = min(repeats, at + 12)
+        adb('shell', ' && '.join([f'input tap {x} {y}'] * (n - at)))
+        wait(f'key {n}', lambda: (p := state()) and p['value'] == base + 'ㅎ' * n and
+             p['trusted'] >= first['trusted'] + n and not p['untrusted'])
+    prefix = base + 'ㅎ' * (repeats - 1)
+    press(points, 'ㅏ', prefix + '하')
+    press(points, 'ㄴ', prefix + '한')
+    # The 121st character may exceed the limit during composition only.
+    before = state()['trusted']
+    tap(points['ㄱ'])
+    extra = wait('121st initial', lambda: (p := state()) and p['trusted'] > before and p)
+    assert extra['value'] == prefix + '한ㄱ' and not extra['untrusted'], extra
+    tap((points['ㅎ'][0], 340))
+    last = wait('120 characters after blur', lambda: (p := state()) and not p['focused'] and
+                p['value'] == prefix + '한' and p)
+    assert last['started'] == last['ended'] and not last['untrusted'], last
+    save('limit')
+    print('PASS: composed 한 in position 120 and trimmed the overflow on commit')
+
+
 def main():
     page = wait('playground ready', lambda: (p := state()) and p['hits'] and p, 90)
     time.sleep(1)  # let scrollIntoView settle
@@ -171,7 +203,7 @@ def main():
     assert page['value'] == 'ㅎㄱ', page
     assert marks(page) == [['한글']], page
     save('00-loaded')
-    focus()
+    focus('ㅎㄱ')
     wait('IME window', lambda: frame('ime'), 30)
     time.sleep(3)  # first KeliBoard start and the resize animation
     current = adb('shell', 'settings', 'get', 'secure', 'default_input_method').strip()
@@ -217,6 +249,10 @@ def main():
     assert not page['untrusted'], page
     print(f'PASS: trusted={page["trusted"]} composing={page["composing"]} '
           f'compositionstart={page["started"]} compositionend={page["ended"]}')
+    save('committed')
+    with open(f'{OUT}/phrase.json', 'w', encoding='utf-8') as f:
+        json.dump(page, f, ensure_ascii=False, indent=2)
+    check_limit()
 
 
 try:
