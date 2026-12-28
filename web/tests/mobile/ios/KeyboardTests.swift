@@ -126,15 +126,17 @@ final class KeyboardTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         seen = try waitFor(["한글 교실"], mark: "한글 교실")
         try save("ios-phrase")
-        XCTAssertTrue(seen.onScreen && seen.focus)
-        // visualViewport sometimes counts the overlay as visible. Use UIKit coordinates too.
-        // Reserve 80 points above the keys for the accessory bar and its gap on these iPhones.
-        let fieldTop = Double(control.frame.minY)
-        let safeBottom = Double(keyboard.frame.minY) - 80
-        let resultBottom = fieldTop + seen.resultDepth
-        print("Keyboard geometry", fieldTop, resultBottom, safeBottom)
-        XCTAssertGreaterThan(seen.resultDepth, 0)
-        XCTAssertGreaterThanOrEqual(fieldTop, Double(app.webViews.firstMatch.frame.minY) - 1)
+        // visualViewport overstated the visible area on iOS 26 and understated it on iOS 18.
+        // Use the native field as the anchor. Reserve 80 points above the first row of keys
+        // for the accessory bar and its gap on these iPhones. Keep the web reading in the log.
+        let webFrame = app.webViews.firstMatch.frame
+        let fieldFrame = control.frame
+        let safeBottom = min(Double(webFrame.maxY), Double(keyboard.frame.minY) - 80)
+        let resultBottom = Double(fieldFrame.minY) + seen.resultDepth
+        print("Keyboard geometry", fieldFrame.minY, resultBottom, safeBottom, "web reading", seen.onScreen)
+        XCTAssertTrue(seen.focus && control.isHittable)
+        XCTAssertTrue(webFrame.contains(fieldFrame))
+        XCTAssertGreaterThan(seen.resultDepth, Double(fieldFrame.height))
         XCTAssertLessThanOrEqual(resultBottom, safeBottom, "First result under the keyboard toolbar")
         tapKey(space)
         seen = try waitFor(["한글 교실 "], mark: "한글 교실", after: seen.inputs)
