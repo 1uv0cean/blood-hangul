@@ -436,9 +436,18 @@ function boot() {
   // then only adjust when a resize hides a result. Leave subsequent manual scrolling alone.
   const query = $('q');
   const viewport = window.visualViewport;
+  const phone = matchMedia('(pointer: coarse) and (max-width: 610px)');
+  const examples = $('search-examples');
+  const showExamples = examples.querySelector('summary');
+  phone.addEventListener('change', () => {
+    if (!phone.matches) {
+      examples.open = true;
+      showExamples.hidden = true;
+    }
+  });
   function revealFirstHit(first = false) {
     if (!viewport || Math.abs(viewport.scale - 1) > 0.01 || document.activeElement !== query ||
-        !matchMedia('(pointer: coarse) and (max-width: 610px)').matches) return;
+        !phone.matches) return;
     requestAnimationFrame(() => {
       const result = $('hits').firstElementChild;
       if (document.activeElement !== query) return;
@@ -451,8 +460,14 @@ function boot() {
   let firstEdit = false;
   query.addEventListener('focus', () => { firstEdit = true; });
   query.addEventListener('input', () => {
-    if (firstEdit) revealFirstHit(true);
+    if (!firstEdit) return;
     firstEdit = false;
+    if (!phone.matches) return;
+    // iOS can recenter the field after a scroll. Keep both groups accessible in one row.
+    showExamples.hidden = false;
+    examples.open = false;
+    $('advanced').open = false;
+    revealFirstHit(true);
   });
   viewport?.addEventListener('resize', () => revealFirstHit());
 

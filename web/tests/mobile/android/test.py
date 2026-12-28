@@ -186,7 +186,7 @@ def check_limit():
     tap(points['ㄱ'])
     extra = wait('121st initial', lambda: (p := state()) and p['trusted'] > before and p)
     assert extra['value'] == prefix + '한ㄱ' and not extra['untrusted'], extra
-    tap((points['ㅎ'][0], 340))
+    tap((960, 380))
     last = wait('120 characters after blur', lambda: (p := state()) and not p['focused'] and
                 p['value'] == prefix + '한' and p)
     assert last['started'] == last['ended'] and not last['untrusted'], last
@@ -241,8 +241,8 @@ def main():
         page = press(points, key, value, mark)
     wait('query and first result visible above the keyboard', lambda: state()['onScreen'])
     save('typed')
-    # Tap the non-interactive help text under #q. Focus must leave the field without losing text.
-    tap((points['ㅎ'][0], 340))
+    # Tap the blank space to the right of the collapsed controls under #q. Focus must leave the field without losing text.
+    tap((960, 380))
     page = wait('committed text after blur', lambda: (p := state()) and not p['focused'] and
                 p['value'] == TARGET and marks(p) == [[TARGET]] and p)
     assert page['started'] == page['ended'], page

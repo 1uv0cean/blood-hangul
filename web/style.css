@@ -97,6 +97,9 @@ details button { margin-top: 6px; }
 .check, details label.check { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; margin: 0; font-size: 13px; font-weight: 400; color: var(--muted); cursor: pointer; }
 .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--blood); }
 details .help { margin-top: 2px; }
+#search-examples, #search-examples button { margin-top: 0; }
+#q-help { margin-top: 8px; }
+#search-examples summary:not([hidden]) ~ .chips span { display: none; }
 .code > .check { margin-bottom: 8px; }
 
 .particles > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: baseline; padding: 9px 2px; border-bottom: 1px solid var(--line); }
@@ -218,7 +221,10 @@ dialog textarea { margin-block: 10px; font: 14px/1.6 var(--mono); }
   #q-help { margin-top: 5px; }
   #panel-search .chips { margin-top: 8px; }
   #advanced { margin-top: 4px; }
-  #advanced:not([open]) ~ .result-head { margin-top: 0; padding-bottom: 2px; }
+  .search-tools:has(#search-examples:not([open])):has(#advanced:not([open])) {
+    display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 20px;
+  }
+  .search-tools:has(#advanced:not([open])) ~ .result-head { margin-top: 0; padding-bottom: 2px; }
   .hits li { padding-block: 7px; }
 }
 @media (prefers-reduced-motion: no-preference) {

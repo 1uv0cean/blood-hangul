@@ -298,6 +298,10 @@ async function mobile(browser, url) {
     return document.activeElement === input && input.getBoundingClientRect().top >= -1 &&
       hit && hit.getBoundingClientRect().bottom <= 420;
   }, undefined, { timeout: 3000 });
+  // iOS may recenter the field after every keystroke, leaving ~235 pt before its toolbar.
+  const rowDepth = () => page.evaluate(() => document.querySelector('#hits li').getBoundingClientRect().bottom -
+    document.querySelector('#q').getBoundingClientRect().top);
+  assert.ok(await rowDepth() <= 230, 'First result under an overlay after native focus centering');
   // Once positioned, do not fight the person scrolling back to see options while typing.
   await q.evaluate(i => window.scrollBy(0, i.getBoundingClientRect().top - 90));
   const manualTop = await q.evaluate(i => i.getBoundingClientRect().top);
@@ -315,6 +319,17 @@ async function mobile(browser, url) {
   });
   assert.deepEqual(await page.locator('#hits mark').allTextContents(), ['한글']);
   await page.setViewportSize(initialSize);
+  const examples = page.locator('#search-examples');
+  await examples.locator('summary').tap();
+  await examples.locator('[data-value="gksrmf"]').tap();
+  assert.equal((await state())[0], 'gksrmf');
+  await page.locator('#advanced summary').tap();
+  await page.locator('[data-option="typo"]').uncheck();
+  await q.tap();
+  await q.fill('한글 교실');
+  assert.ok(await rowDepth() <= 230);
+  assert.equal(await page.locator('[data-option="typo"]').isChecked(), false, 'collapsing keeps settings');
+  assert.ok(await examples.locator('summary').isVisible());
   // Layout correction reads key case (Rk is 까, rk is 가), so phones must not capitalize or correct keys.
   for (const id of ['q', 'keys']) {
     for (const name of ['autocapitalize', 'autocorrect']) {
