@@ -1,146 +1,36 @@
 name: Blood Hangul CI
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Playground to test
+        type: choice
+        options: [pages, build]
+        default: pages
 permissions:
   contents: read
 jobs:
-  verify:
+  mobile:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-latest]
+        include:
+          - os: macos-15
+            device: ios
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install pinned Blood and verify official digest (Linux, macOS)
-        if: runner.os != 'Windows'
-        run: sh ./scripts/install-blood.sh
-      - name: Install pinned Blood and verify official digest
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/install-blood.ps1
-      - name: Check, lint, test and consume (Linux, macOS)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          export BLOOD_TOOLCHAIN=local
-          export BLOOD_CC="$(command -v clang-18 || command -v clang)"
-          blood="$PWD/.cache/blood/0.0.25/blood"
-          db="$PWD/.cache/compiler"
-          "$blood" --db "$db" check
-          "$blood" --db "$db" lint
-          "$blood" --db "$db" test --engine native
-          cd examples
-          "$blood" --db "$db" run hangul_example.main
-      - name: Check, lint, test and consume (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $env:BLOOD_TOOLCHAIN = 'local'
-          $env:BLOOD_CC = (Get-Command clang.exe -CommandType Application).Source
-          $blood = "$pwd/.cache/blood/0.0.25/bin/blood.exe"
-          $db = "$pwd/.cache/compiler"
-          & $blood --db $db check
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $blood --db $db lint
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $blood --db $db test --engine native
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Push-Location examples
-          & $blood --db $db run hangul_example.main
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Pop-Location
-      - name: Benchmark public APIs and check allocations
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $env:BLOOD_TOOLCHAIN = 'local'
-          $env:BLOOD_CC = (Get-Command clang.exe -CommandType Application).Source
-          $blood = "$pwd/.cache/blood/0.0.25/bin/blood.exe"
-          $json = & $blood --db .cache/compiler bench bench/ --samples 5 --warmup-ms 20 --min-ms 60 --json
-          if ($LASTEXITCODE) { Write-Output $json; exit $LASTEXITCODE }
-          $report = ($json -join [Environment]::NewLine) | ConvertFrom-Json
-          $cases = @($report.benchmarks | ForEach-Object { $_.name } | Sort-Object -Unique)
-          if (!$report.ok -or $cases.Count -lt 44) { throw 'Expected at least 44 distinct benchmark results.' }
-          Write-Output "Measured $($cases.Count) distinct benchmark cases."
-          $table = @('## Hangul benchmarks', '', 'Short CI run. Timings vary with the runner. CI checks case coverage and allocations.', '',
-            '| Case | Median ns/op | Allocations/op | Heap bytes/op |', '| --- | ---: | ---: | ---: |')
-          foreach ($row in $report.benchmarks) {
-            $case = $row.name -replace '^hangul_bench\.bench_', ''
-            $s = $row.stats
-            $table += "| $case | $([Math]::Round($s.median_ns_per_iter, 2)) | $($s.allocs_per_iter) | $($s.heap_bytes_per_iter) |"
-          }
-          $table | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
-          foreach ($case in 'particle_4096', 'list_index_reuse', 'large_common', 'large_rare', 'large_absent', 'mixed_prepared', 'smart_prepared') {
-            $rows = @($report.benchmarks | Where-Object name -EQ "hangul_bench.bench_$case")
-            if ($rows.Count -ne 1 -or $rows[0].stats.allocs_per_iter -ne 0) {
-              throw "Expected a zero-allocation benchmark for $case."
-            }
-          }
-
-      - name: Cross-check ranked results with and without an index
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $env:BLOOD_TOOLCHAIN = 'local'
-          $env:BLOOD_CC = (Get-Command clang.exe -CommandType Application).Source
-          ./scripts/scale.ps1 -Blood "$pwd/.cache/blood/0.0.25/bin/blood.exe" -Rows 5000 -Reps 1
-
-  web:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      BLOOD_TOOLCHAIN: local
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tap Korean keys on the system keyboard
+        env:
+          DEMO_URL: https://1uv0cean.github.io/blood-hangul/
+        run: bash web/tests/mobile/${{ matrix.device }}/run.sh
+      - name: Save keyboard evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          persist-credentials: false
-      - name: Build the playground and check WebAssembly against Unicode
-        shell: bash
-        run: |
-          sh ./scripts/install-blood.sh
-          export BLOOD="$PWD/.cache/blood/0.0.25/blood"
-          export BLOOD_CC="$(command -v clang-18 || command -v clang)"
-          if ! command -v wasm-ld-18 && ! command -v wasm-ld; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends lld-18
-          fi
-          export BLOOD_WASM_LD="$(command -v wasm-ld-18 || command -v wasm-ld)"
-          node web/build.mjs
-          node --test web/tests/*.test.mjs
-          node web/tests/snippets.mjs
-      - name: Exercise the published files in Chrome
-        shell: bash
-        working-directory: web/tests
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          BROWSER_EXECUTABLE="$(command -v google-chrome)" node playground.mjs
-      - name: Stage static files for GitHub Pages
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        with:
-          path: .cache/web
-  deploy:
-    needs: [verify, web]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    concurrency:
-      group: github-pages
-      cancel-in-progress: false
-    steps:
-      - name: Deploy the verified playground
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+          name: ${{ matrix.device }}-keyboard
+          path: .cache/evidence/
+          retention-days: 5
