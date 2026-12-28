@@ -78,7 +78,7 @@ echo 'hw.keyboard=no' >>"$ANDROID_AVD_HOME/hangul.avd/config.ini"
 adb start-server
 ! adb devices | grep -q "^$ANDROID_SERIAL[[:space:]]" || die "$ANDROID_SERIAL already exists; refusing to touch it"
 "$ANDROID_HOME/emulator/emulator" -avd hangul -port 5584 -no-window -no-audio -no-boot-anim \
-  -no-snapshot -gpu swiftshader >"$EVIDENCE/emulator.log" 2>&1 &
+  -no-snapshot -memory 3072 -cores 2 -gpu swiftshader >"$EVIDENCE/emulator.log" 2>&1 &
 emulator_pid=$!
 
 booted() {
@@ -103,6 +103,9 @@ adbe shell am get-config >"$EVIDENCE/config.txt"
 grep -q 'ko-rKR' "$EVIDENCE/config.txt" || die 'ko-KR locale was not applied'
 
 adbe shell settings put secure show_ime_with_hard_keyboard 1
+adbe shell settings put global window_animation_scale 0
+adbe shell settings put global transition_animation_scale 0
+adbe shell settings put global animator_duration_scale 0
 adbe shell 'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'
 adbe install "$work/keliboard.apk"
 adbe install "$work/app.apk"

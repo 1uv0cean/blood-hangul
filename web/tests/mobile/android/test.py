@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 SERIAL = os.environ['ANDROID_SERIAL']
 OUT = os.environ['EVIDENCE']
@@ -59,7 +60,7 @@ def wait(what, ready, seconds=15):
 def save(name):
     with open(f'{OUT}/{name}.png', 'wb') as f:
         subprocess.run(['adb', '-s', SERIAL, 'exec-out', 'screencap', '-p'], check=True, stdout=f, timeout=60)
-    if not name.startswith('00-'):
+    if name != '00-keyboard':
         return
     remote = f'/sdcard/ui-{name}.xml'
     try:
@@ -94,6 +95,29 @@ def keyboard_points():
 
 def tap(point):
     adb('shell', 'input', 'tap', str(point[0]), str(point[1]))
+
+
+def focus(point):
+    # Slow emulator boots sometimes show a System UI wait dialog over the app. Wait for
+    # System UI only. An app or keyboard failure must still fail the test.
+    for attempt in range(3):
+        tap(point)
+        for _ in range(8):
+            time.sleep(.4)
+            if state()['focused']:
+                return
+        xml = f'/sdcard/focus-{attempt}.xml'
+        adb('shell', 'uiautomator', 'dump', xml)
+        nodes = ET.fromstring(adb('shell', 'cat', xml))
+        title = nodes.find(".//node[@resource-id='android:id/alertTitle']")
+        button = nodes.find(".//node[@resource-id='android:id/aerr_wait']")
+        if title is None or button is None or not title.get('text', '').startswith(('시스템 UI', 'System UI')):
+            break
+        print('Waiting for Android System UI after emulator startup')
+        left, top, right, bottom = map(int, re.findall(r'\d+', button.get('bounds')))
+        tap(((left + right) // 2, (top + bottom) // 2))
+        time.sleep(3)
+    wait('#q focused', lambda: state()['focused'])
 
 
 def marks(page):
@@ -136,8 +160,7 @@ def main():
     scale = width / page['inner']
     left, top, w, h = page['rect']
     # Right of the text puts the caret at its end; stay clear of the search field's clear button.
-    tap((round(x + (left + w * .6) * scale), round(y + (top + h / 2) * scale)))
-    wait('#q focused', lambda: state()['focused'])
+    focus((round(x + (left + w * .6) * scale), round(y + (top + h / 2) * scale)))
     wait('IME window', lambda: frame('ime'), 30)
     time.sleep(3)  # first KeliBoard start and the resize animation
     current = adb('shell', 'settings', 'get', 'secure', 'default_input_method').strip()
