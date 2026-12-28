@@ -1,0 +1,201 @@
+/// Modern Hangul arithmetic and explicit jamo representations.
+namespace hangul
+
+/// Compatibility jamo are readable but lose syllable boundaries. Conjoining jamo retain roles.
+@derive(Copy, Eq, Show)
+pub enum JamoStyle { Compatibility, Conjoining }
+
+/// Zero-based Unicode L/V/T indices. `final == 0` means no final consonant.
+@derive(Copy, Eq, Show)
+pub struct Syllable { pub initial: u32, pub medial: u32, pub final: u32 }
+
+priv const INITIALS: [u32; 19] = [
+    0x3131, 0x3132, 0x3134, 0x3137, 0x3138, 0x3139, 0x3141,
+    0x3142, 0x3143, 0x3145, 0x3146, 0x3147, 0x3148, 0x3149,
+    0x314a, 0x314b, 0x314c, 0x314d, 0x314e
+]
+priv const FINALS: [u32; 28] = [
+    0, 0x3131, 0x3132, 0x3133, 0x3134, 0x3135, 0x3136,
+    0x3137, 0x3139, 0x313a, 0x313b, 0x313c, 0x313d, 0x313e,
+    0x313f, 0x3140, 0x3141, 0x3142, 0x3144, 0x3145, 0x3146,
+    0x3147, 0x3148, 0x314a, 0x314b, 0x314c, 0x314d, 0x314e
+]
+
+/// True exactly for U+AC00 through U+D7A3 (11,172 modern syllables).
+pub fn is_syllable(cp: u32) -> bool { cp >= 0xac00 && cp <= 0xd7a3 }
+
+/// Invalid, non-modern or non-scalar input returns None.
+pub fn split_syllable(cp: u32) -> Option<Syllable> {
+    if !is_syllable(cp) { return .None }
+    let n = cp - 0xac00
+    .Some(Syllable { initial: n / 588, medial: (n % 588) / 28, final: n % 28 })
+}
+
+/// Invalid indices return None rather than wrapping or trapping.
+pub fn join_syllable(s: Syllable) -> Option<u32> {
+    if s.initial >= 19 || s.medial >= 21 || s.final >= 28 { return .None }
+    .Some(0xac00 + s.initial * 588 + s.medial * 28 + s.final)
+}
+
+priv fn initial_index(cp: u32) -> Option<u32> {
+    for i in 0u64..19u64 { if INITIALS[i] == cp { return .Some(i.to_u32()) } }
+    .None
+}
+
+priv fn medial_index(cp: u32) -> Option<u32> {
+    if cp >= 0x314f && cp <= 0x3163 { .Some(cp - 0x314f) } else { .None }
+}
+
+priv fn final_index(cp: u32) -> Option<u32> {
+    for i in 1u64..28u64 { if FINALS[i] == cp { return .Some(i.to_u32()) } }
+    .None
+}
+
+/// Decomposes only precomposed modern syllables; compounds and tense consonants stay atomic.
+/// Non-syllable scalars, including existing jamo, emoji and whitespace, are preserved.
+pub fn decompose(text: str, style: JamoStyle) -> str {
+    let out = std.text.Builder.new()
+    for cp: u32 in text.chars() {
+        if split_syllable(cp) is .Some(s) {
+            if style == .Compatibility {
+                let _ = out.push_scalar(INITIALS[s.initial.to_u64()])
+                let _ = out.push_scalar(0x314f + s.medial)
+                if s.final != 0 { let _ = out.push_scalar(FINALS[s.final.to_u64()]) }
+            } else {
+                let _ = out.push_scalar(0x1100 + s.initial)
+                let _ = out.push_scalar(0x1161 + s.medial)
+                if s.final != 0 { let _ = out.push_scalar(0x11a7 + s.final) }
+            }
+        } else { let _ = out.push_scalar(cp) }
+    }
+    out.finish()
+}
+
+priv fn compound_medial(a: u32, b: u32) -> Option<u32> {
+    match (a, b) {
+        (8, 0) => .Some(9), (8, 1) => .Some(10), (8, 20) => .Some(11),
+        (13, 4) => .Some(14), (13, 5) => .Some(15), (13, 20) => .Some(16),
+        (18, 20) => .Some(19), _ => .None
+    }
+}
+
+priv fn compound_final(a: u32, b: u32) -> Option<u32> {
+    match (a, b) {
+        (1, 19) => .Some(3), (4, 22) => .Some(5), (4, 27) => .Some(6),
+        (8, 1) => .Some(9), (8, 16) => .Some(10), (8, 17) => .Some(11),
+        (8, 19) => .Some(12), (8, 25) => .Some(13), (8, 26) => .Some(14),
+        (8, 27) => .Some(15), (17, 19) => .Some(18), _ => .None
+    }
+}
+
+priv fn has_medial_at(chars: Vec<u32>, at: u64) -> bool {
+    at < chars.len() && medial_index(chars[at]) is .Some(_)
+}
+
+priv fn compose_compat(chars: Vec<u32>) -> str {
+    let out = std.text.Builder.new()
+    let i: u64 = 0
+    while i < chars.len() {
+        let cp = chars[i]
+        if initial_index(cp) is .Some(l) {
+            if i + 1 < chars.len() && medial_index(chars[i + 1]) is .Some(first_v) {
+                let v = first_v
+                let t: u32 = 0
+                i += 2
+                if i < chars.len() && medial_index(chars[i]) is .Some(next_v) {
+                    if compound_medial(v, next_v) is .Some(combined) { v = combined; i += 1 }
+                }
+                if i < chars.len() && final_index(chars[i]) is .Some(first_t) {
+                    let starts_next = initial_index(chars[i]) is .Some(_) && has_medial_at(chars, i + 1)
+                    if !starts_next {
+                        t = first_t
+                        i += 1
+                        if i < chars.len() && final_index(chars[i]) is .Some(next_t) {
+                            if !has_medial_at(chars, i + 1) {
+                                if compound_final(t, next_t) is .Some(combined) { t = combined; i += 1 }
+                            }
+                        }
+                    }
+                }
+                let _ = out.push_scalar(0xac00 + l * 588 + v * 28 + t)
+                continue
+            }
+        }
+        let _ = out.push_scalar(cp)
+        i += 1
+    }
+    out.finish()
+}
+
+priv fn compose_conjoining(chars: Vec<u32>) -> str {
+    let out = std.text.Builder.new()
+    let i: u64 = 0
+    while i < chars.len() {
+        let l = chars[i]
+        // Unicode Hangul composition also allows precomposed LV followed by modern T.
+        if is_syllable(l) && (l - 0xac00) % 28 == 0 && i + 1 < chars.len() {
+            let t = chars[i + 1]
+            if t >= 0x11a8 && t <= 0x11c2 {
+                let _ = out.push_scalar(l + t - 0x11a7)
+                i += 2
+                continue
+            }
+        }
+        if l >= 0x1100 && l <= 0x1112 && i + 1 < chars.len() {
+            let v = chars[i + 1]
+            if v >= 0x1161 && v <= 0x1175 {
+                let t: u32 = 0
+                i += 2
+                if i < chars.len() && chars[i] >= 0x11a8 && chars[i] <= 0x11c2 {
+                    t = chars[i] - 0x11a7
+                    i += 1
+                }
+                let _ = out.push_scalar(0xac00 + (l - 0x1100) * 588 + (v - 0x1161) * 28 + t)
+                continue
+            }
+        }
+        let _ = out.push_scalar(l)
+        i += 1
+    }
+    out.finish()
+}
+
+/// Compatibility: deterministic two-set lookahead; Conjoining: modern L V [T] or LV + T.
+/// Does not normalize arbitrary Unicode or compose across an unrecognized scalar.
+pub fn compose(text: str, style: JamoStyle) -> str {
+    let chars: Vec<u32> = []
+    for cp: u32 in text.chars() { chars.push(cp) }
+    if style == .Compatibility { compose_compat(chars) } else { compose_conjoining(chars) }
+}
+
+/// Produces one compatibility initial per modern syllable, including L V [T] and LV + T.
+/// Isolated vowels and trailing jamo are preserved, as are punctuation and emoji.
+pub fn initials(text: str) -> str {
+    let out = std.text.Builder.new()
+    let after_l = false
+    let after_lv = false
+    for cp: u32 in text.chars() {
+        if after_l && cp >= 0x1161 && cp <= 0x1175 {
+            after_l = false
+            after_lv = true
+            continue
+        }
+        let is_tail = after_lv && cp >= 0x11a8 && cp <= 0x11c2
+        after_l = false
+        after_lv = false
+        if is_tail { continue }
+        if split_syllable(cp) is .Some(s) {
+            after_lv = s.final == 0
+            let _ = out.push_scalar(INITIALS[s.initial.to_u64()])
+        } else if cp >= 0x1100 && cp <= 0x1112 {
+            after_l = true
+            let _ = out.push_scalar(INITIALS[(cp - 0x1100).to_u64()])
+        } else { let _ = out.push_scalar(cp) }
+    }
+    out.finish()
+}
+
+/// Contiguous substring search over initials(text) and initials(query); empty query matches.
+pub fn contains_initials(text: str, query: str) -> bool {
+    initials(text).contains(initials(query))
+}

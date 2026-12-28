@@ -1,0 +1,23 @@
+namespace hangul_example
+
+/// A separate consumer package: uses only the public `hangul` API through a local dependency.
+pub fn main() {
+    let jamo = hangul.decompose("한", .Compatibility)
+    let joined = hangul.compose(jamo, .Compatibility)
+    let initial_text = hangul.initials("대한민국")
+    let matched = hangul.contains_initials("대한민국", "ㅎㅁ")
+    let directed = hangul.with_particle("서울", .Direction) ?? "unknown"
+    let greeting = hangul.from_keys("dkssud")
+    // A nonzero exit on any public API regression, also in release builds.
+    assert jamo == "ㅎㅏㄴ" && joined == "한" && initial_text == "ㄷㅎㅁㄱ"
+    assert matched && directed == "서울로" && greeting == "안녕"
+    assert hangul.to_keys(greeting) == "dkssud"
+    let keys = hangul.to_keys(greeting)
+    dbg(jamo)
+    dbg(joined)
+    dbg(initial_text)
+    dbg(matched)
+    dbg(directed)
+    dbg(greeting)
+    let _ = dbg(keys)
+}

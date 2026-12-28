@@ -1,0 +1,8 @@
+Package {
+    name: "hangul_example"
+    version: "0.1.0"
+    entry: "hangul_example.main"
+    src: "."
+    caps: []
+    deps: [Dep { name: "hangul", source: .Path { path: ".." }, caps: [] }]
+}

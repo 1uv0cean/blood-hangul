@@ -1,0 +1,34 @@
+namespace hangul
+
+test "batchim ending classification" {
+    assert has_batchim("한") == .Some(true)
+    assert has_batchim("가") == .Some(false)
+    assert ending("길") == .Rieul
+    assert ending("닭") == .Consonant
+    assert ending("ㄹ") == .Rieul
+    assert ending("\u{11af}") == .Rieul
+    assert ending("\u{1161}") == .Vowel
+    for text in ["", "abc", "123", "한!", "길 ", "한😀", "ᄀ"] {
+        assert ending(text) == .Unknown
+        assert has_batchim(text) == .None
+        assert particle(text, .Topic) == .None
+        assert with_particle(text, .Subject) == .None
+    }
+}
+
+test "all five particle pairs and rieul exception" {
+    assert particle("집", .Topic) == .Some("은")
+    assert particle("나", .Topic) == .Some("는")
+    assert particle("집", .Subject) == .Some("이")
+    assert particle("나", .Subject) == .Some("가")
+    assert particle("집", .Object) == .Some("을")
+    assert particle("나", .Object) == .Some("를")
+    assert particle("집", .And) == .Some("과")
+    assert particle("나", .And) == .Some("와")
+    assert particle("집", .Direction) == .Some("으로")
+    assert particle("나", .Direction) == .Some("로")
+    assert particle("길", .Direction) == .Some("로")
+    assert particle("닭", .Direction) == .Some("으로")
+    assert with_particle("서울", .Direction) == .Some("서울로")
+    assert with_particle("사람", .Topic) == .Some("사람은")
+}

@@ -1,0 +1,7 @@
+Package {
+    name: "hangul_bench"
+    entry: "hangul_bench.main"
+    src: "."
+    caps: []
+    deps: [Dep { name: "hangul", source: .Path { path: ".." }, caps: [] }]
+}

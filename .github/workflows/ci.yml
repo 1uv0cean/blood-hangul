@@ -1,0 +1,36 @@
+name: Blood Hangul CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Blood and verify official digest
+        shell: pwsh
+        run: ./scripts/install-blood.ps1
+      - name: Check, lint, test and consume
+        shell: pwsh
+        run: |
+          $env:BLOOD_TOOLCHAIN = 'local'
+          $env:BLOOD_CC = (Get-Command clang.exe -CommandType Application).Source
+          $db = "$pwd/.cache/compiler"
+          $blood = (Get-ChildItem .cache/blood/0.0.25 -Recurse -Filter blood.exe | Select-Object -First 1).FullName
+          & $blood --db $db check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $blood --db $db lint
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $blood --db $db test --engine native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location examples
+          & $blood --db $db run hangul_example.main
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location

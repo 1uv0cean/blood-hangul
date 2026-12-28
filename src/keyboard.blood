@@ -1,0 +1,79 @@
+namespace hangul
+
+priv fn key_jamo(cp: u32) -> Option<u32> {
+    match cp {
+        114 => .Some(0x3131), 82 => .Some(0x3132), 115 | 83 => .Some(0x3134),
+        101 => .Some(0x3137), 69 => .Some(0x3138), 102 | 70 => .Some(0x3139),
+        97 | 65 => .Some(0x3141), 113 => .Some(0x3142), 81 => .Some(0x3143),
+        116 => .Some(0x3145), 84 => .Some(0x3146), 100 | 68 => .Some(0x3147),
+        119 => .Some(0x3148), 87 => .Some(0x3149), 99 | 67 => .Some(0x314a),
+        122 | 90 => .Some(0x314b), 120 | 88 => .Some(0x314c),
+        118 | 86 => .Some(0x314d), 103 | 71 => .Some(0x314e),
+        107 | 75 => .Some(0x314f), 111 => .Some(0x3150), 105 | 73 => .Some(0x3151),
+        79 => .Some(0x3152), 106 | 74 => .Some(0x3153), 112 => .Some(0x3154),
+        117 | 85 => .Some(0x3155), 80 => .Some(0x3156), 104 | 72 => .Some(0x3157),
+        121 | 89 => .Some(0x315b), 110 | 78 => .Some(0x315c),
+        98 | 66 => .Some(0x3160), 109 | 77 => .Some(0x3161), 108 | 76 => .Some(0x3163),
+        _ => .None
+    }
+}
+
+/// Converts ASCII letter runs using the Korean two-set layout, then composes each run.
+/// Non-ASCII text, punctuation, digits, whitespace and emoji are boundaries and preserved.
+/// Shift affects only R E Q T W O P; other uppercase keys equal lowercase keys.
+pub fn from_keys(text: str) -> str {
+    let out = std.text.Builder.new()
+    let run = std.text.Builder.new()
+    for cp: u32 in text.chars() {
+        if key_jamo(cp) is .Some(jamo) {
+            let _ = run.push_scalar(jamo)
+        } else {
+            if !run.is_empty() {
+                out.push_str(compose(run.to_str(), .Compatibility))
+                run.clear()
+            }
+            let _ = out.push_scalar(cp)
+        }
+    }
+    if !run.is_empty() { out.push_str(compose(run.to_str(), .Compatibility)) }
+    out.finish()
+}
+
+priv fn jamo_keys(cp: u32) -> Option<str> {
+    match cp {
+        0x3131 => .Some("r"), 0x3132 => .Some("R"), 0x3133 => .Some("rt"),
+        0x3134 => .Some("s"), 0x3135 => .Some("sw"), 0x3136 => .Some("sg"),
+        0x3137 => .Some("e"), 0x3138 => .Some("E"), 0x3139 => .Some("f"),
+        0x313a => .Some("fr"), 0x313b => .Some("fa"), 0x313c => .Some("fq"),
+        0x313d => .Some("ft"), 0x313e => .Some("fx"), 0x313f => .Some("fv"),
+        0x3140 => .Some("fg"), 0x3141 => .Some("a"), 0x3142 => .Some("q"),
+        0x3143 => .Some("Q"), 0x3144 => .Some("qt"), 0x3145 => .Some("t"),
+        0x3146 => .Some("T"), 0x3147 => .Some("d"), 0x3148 => .Some("w"),
+        0x3149 => .Some("W"), 0x314a => .Some("c"), 0x314b => .Some("z"),
+        0x314c => .Some("x"), 0x314d => .Some("v"), 0x314e => .Some("g"),
+        0x314f => .Some("k"), 0x3150 => .Some("o"), 0x3151 => .Some("i"),
+        0x3152 => .Some("O"), 0x3153 => .Some("j"), 0x3154 => .Some("p"),
+        0x3155 => .Some("u"), 0x3156 => .Some("P"), 0x3157 => .Some("h"),
+        0x3158 => .Some("hk"), 0x3159 => .Some("ho"), 0x315a => .Some("hl"),
+        0x315b => .Some("y"), 0x315c => .Some("n"), 0x315d => .Some("nj"),
+        0x315e => .Some("np"), 0x315f => .Some("nl"), 0x3160 => .Some("b"),
+        0x3161 => .Some("m"), 0x3162 => .Some("ml"), 0x3163 => .Some("l"),
+        _ => .None
+    }
+}
+
+/// Canonical two-set keystrokes for modern syllables and modern compatibility/conjoining jamo.
+/// Unrecognized scalars (including ASCII) pass through; this is not reversible on arbitrary text.
+pub fn to_keys(text: str) -> str {
+    let out = std.text.Builder.new()
+    let jamo = decompose(text, .Compatibility)
+    for original: u32 in jamo.chars() {
+        let cp = original
+        if cp >= 0x1100 && cp <= 0x1112 { cp = INITIALS[(cp - 0x1100).to_u64()] }
+        else if cp >= 0x1161 && cp <= 0x1175 { cp = 0x314f + cp - 0x1161 }
+        else if cp >= 0x11a8 && cp <= 0x11c2 { cp = FINALS[(cp - 0x11a7).to_u64()] }
+        if jamo_keys(cp) is .Some(keys) { out.push_str(keys) }
+        else { let _ = out.push_scalar(cp) }
+    }
+    out.finish()
+}

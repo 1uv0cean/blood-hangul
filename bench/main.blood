@@ -1,0 +1,25 @@
+namespace hangul_bench
+
+/// Fixed corpus, warmup and iteration count. Native timings include allocation and checksum work.
+pub fn main() {
+    let corpus = "대한민국 한글 값 괜 꽉 쌍 닭 안녕 123😀!"
+    let rounds: u64 = 10000
+    let checksum: u64 = 0
+    for _ in 0u64..100u64 {
+        checksum += hangul.compose(hangul.decompose(corpus, .Conjoining), .Conjoining).len()
+        checksum += hangul.from_keys(hangul.to_keys(corpus)).len()
+    }
+    let start = std.perf.now_ns()
+    for _ in 0u64..rounds {
+        checksum += hangul.compose(hangul.decompose(corpus, .Conjoining), .Conjoining).len()
+        checksum += hangul.from_keys(hangul.to_keys(corpus)).len()
+        checksum += hangul.initials(corpus).len()
+        if hangul.contains_initials(corpus, "ㅎㄱ") { checksum += 1 }
+    }
+    let elapsed = std.perf.now_ns() - start
+    // dbg is disabled in release; use a dev executable for visible reproducible observations.
+    dbg(rounds)
+    dbg(corpus.len())
+    dbg(elapsed)
+    let _ = dbg(checksum)
+}

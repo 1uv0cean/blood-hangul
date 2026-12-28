@@ -1,0 +1,24 @@
+namespace hangul
+
+test "two set keys and shifted letters" {
+    assert from_keys("dkssud") == "안녕"
+    assert to_keys("안녕") == "dkssud"
+    assert from_keys("rhk rkfr rkqtk rkrtk") == "과 갉 갑사 각사"
+    assert from_keys("Rk Ek Qk Tk Wk dO dP") == "까 따 빠 싸 짜 얘 예"
+    assert from_keys("rrk") == "ㄱ가"
+    assert from_keys("ASDFGHJKLZXCVBNMUIY") == from_keys("asdfghjklzxcvbnmuiy")
+    assert to_keys("값 괜 꽉 쌍 닭") == "rkqt rhos Rhkr Tkd ekfr"
+    assert to_keys("\u{1112}\u{1161}\u{11ab}") == "gks"
+}
+
+test "two set nonletter boundaries preserved" {
+    for text in ["", "123 😀\n!", "한글 ㄱㅏ 가", "👩‍💻e\u{301}"] {
+        if text != "👩‍💻e\u{301}" { assert from_keys(text) == text }
+    }
+    assert from_keys("dkssud, 한글😀! 123") == "안녕, 한글😀! 123"
+    assert from_keys("r😀k") == "ㄱ😀ㅏ"
+    assert from_keys("r한k") == "ㄱ한ㅏ"
+    assert from_keys("👩‍💻e\u{301}") == "👩‍💻ㄷ\u{301}"
+    assert to_keys("A😀한글! 123") == "A😀gksrmf! 123"
+    assert to_keys("") == ""
+}

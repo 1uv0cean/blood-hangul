@@ -1,0 +1,6 @@
+namespace hangul_example
+
+test "local dependency public API example" {
+    main()
+    assert hangul.from_keys("dkssud") == "안녕"
+}

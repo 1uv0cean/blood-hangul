@@ -1,0 +1,113 @@
+namespace hangul
+
+test "syllable boundary indices" {
+    assert !is_syllable(0xabff)
+    assert is_syllable(0xac00)
+    assert is_syllable(0xd7a3)
+    assert !is_syllable(0xd7a4)
+    assert split_syllable(0xac00) == .Some(Syllable { initial: 0, medial: 0, final: 0 })
+    assert split_syllable(0xd7a3) == .Some(Syllable { initial: 18, medial: 20, final: 27 })
+    assert split_syllable(0x1f600) == .None
+    assert split_syllable(0xffffffff) == .None
+    assert join_syllable(Syllable { initial: 19, medial: 0, final: 0 }) == .None
+    assert join_syllable(Syllable { initial: 0, medial: 21, final: 0 }) == .None
+    assert join_syllable(Syllable { initial: 0, medial: 0, final: 28 }) == .None
+    assert join_syllable(Syllable { initial: 0xffffffff, medial: 0, final: 0 }) == .None
+}
+
+test "jamo representations and compounds" {
+    assert decompose("한", .Compatibility) == "ㅎㅏㄴ"
+    assert decompose("한", .Conjoining) == "\u{1112}\u{1161}\u{11ab}"
+    assert decompose("값 괜 꽉 쌍", .Compatibility) == "ㄱㅏㅄ ㄱㅙㄴ ㄲㅘㄱ ㅆㅏㅇ"
+    assert compose("ㅎㅏㄴ", .Compatibility) == "한"
+    assert compose("ㄱㅏㅂㅅ ㄱㅗㅐㄴ ㄲㅗㅏㄱ", .Compatibility) == "값 괜 꽉"
+    assert compose("ㄱㅏㄴㅏ ㄱㅏㅂㅅㅏ ㄱㅏㄱㅇㅏ", .Compatibility) == "가나 갑사 각아"
+    assert compose("ㄱㄱㅏ", .Compatibility) == "ㄱ가"
+    assert compose("ㄱㅏㄳㅏ", .Compatibility) == "갃ㅏ"
+    assert compose("ㅎㅏㄴ", .Conjoining) == "ㅎㅏㄴ"
+    assert compose("\u{1112}\u{1161}\u{11ab}", .Compatibility) == "\u{1112}\u{1161}\u{11ab}"
+    assert compose("\u{1112}\u{1161}\u{11ab}", .Conjoining) == "한"
+    assert compose("하\u{11ab}", .Conjoining) == "한"
+    assert compose("한\u{11ab}", .Conjoining) == "한\u{11ab}"
+    assert compose("\u{11ab}\u{1161}\u{1112}", .Conjoining) == "\u{11ab}\u{1161}\u{1112}"
+}
+
+test "all compound vowel and final table entries" {
+    for pair in [
+        ("ㄱㅗㅏ", "과"), ("ㄱㅗㅐ", "괘"), ("ㄱㅗㅣ", "괴"),
+        ("ㄱㅜㅓ", "궈"), ("ㄱㅜㅔ", "궤"), ("ㄱㅜㅣ", "귀"), ("ㄱㅡㅣ", "긔"),
+        ("ㄱㅏㄱㅅ", "갃"), ("ㄱㅏㄴㅈ", "갅"), ("ㄱㅏㄴㅎ", "갆"),
+        ("ㄱㅏㄹㄱ", "갉"), ("ㄱㅏㄹㅁ", "갊"), ("ㄱㅏㄹㅂ", "갋"),
+        ("ㄱㅏㄹㅅ", "갌"), ("ㄱㅏㄹㅌ", "갍"), ("ㄱㅏㄹㅍ", "갎"),
+        ("ㄱㅏㄹㅎ", "갏"), ("ㄱㅏㅂㅅ", "값")
+    ] {
+        assert compose(pair.0, .Compatibility) == pair.1
+        assert from_keys(to_keys(pair.1)) == pair.1
+    }
+}
+
+test "mixed strings and empty values" {
+    for text in ["", "A😀 + 123\n", "ㄱㅏ 가", "\u{a960}\u{d7b0}", "e\u{301}👩‍💻"] {
+        assert decompose(text, .Compatibility) == text
+        assert decompose(text, .Conjoining) == text
+    }
+    assert compose("", .Compatibility) == ""
+    assert compose("", .Conjoining) == ""
+    assert compose("ㄱ😀ㅏ ㄱ ㅏ Aㅎㅏㄴ!", .Compatibility) == "ㄱ😀ㅏ ㄱ ㅏ A한!"
+    let mixed = "한글 A😀 값\n힣!"
+    assert compose(decompose(mixed, .Compatibility), .Compatibility) == mixed
+    assert compose(decompose(mixed, .Conjoining), .Conjoining) == mixed
+}
+
+test "initials contiguous search" {
+    assert initials("대한민국") == "ㄷㅎㅁㄱ"
+    assert initials("A😀대한 민국! ㄲ") == "A😀ㄷㅎ ㅁㄱ! ㄲ"
+    assert contains_initials("대한민국", "ㅎㅁ")
+    assert contains_initials("대한민국", "\u{1112}\u{1106}")
+    assert !contains_initials("대한민국", "ㄷㅁ")
+    assert !contains_initials("대한 민국", "ㅎㅁ")
+    assert !contains_initials("대한😀민국", "ㅎㅁ")
+    assert contains_initials("", "")
+    assert !contains_initials("", "ㄱ")
+}
+
+test "initials respect modern conjoining syllable boundaries" {
+    let nfd = decompose("대한민국", .Conjoining)
+    assert initials(nfd) == "ㄷㅎㅁㄱ"
+    assert contains_initials(nfd, "ㅎㅁ")
+    assert contains_initials("대한민국", decompose("한민", .Conjoining))
+    assert initials("대하\u{11ab}민\u{1100}\u{116e}\u{11a8}!") == "ㄷㅎㅁㄱ!"
+    assert initials("\u{1161}\u{11ab}한\u{11ab}") == "\u{1161}\u{11ab}ㅎ\u{11ab}"
+    assert initials("\u{1112}😀\u{1161}") == "ㅎ😀\u{1161}"
+    assert !contains_initials(decompose("대한 민국", .Conjoining), "ㅎㅁ")
+}
+
+@tag("exhaustive")
+test "all 11172 modern syllables round trip" {
+    for cp in 0xac00u32..=0xd7a3u32 {
+        let .Some(s) = split_syllable(cp) else { assert false; return }
+        assert join_syllable(s) == .Some(cp)
+        let text = std.text.from_scalar(cp)
+        let nfd = decompose(text, .Conjoining)
+        assert initials(nfd) == initials(text)
+        assert has_batchim(text) == .Some(s.final != 0)
+        assert ending(nfd) == ending(text)
+        let direction = if s.final == 0 || s.final == 8 { "로" } else { "으로" }
+        assert particle(text, .Direction) == .Some(direction)
+        assert compose(decompose(text, .Compatibility), .Compatibility) == text
+        assert compose(nfd, .Conjoining) == text
+        assert from_keys(to_keys(text)) == text
+    }
+}
+
+@tag("exhaustive")
+test "all syllables in one mixed string round trip" {
+    let all = std.text.Builder.new()
+    for cp in 0xac00u32..=0xd7a3u32 { let _ = all.push_scalar(cp) }
+    all.push_str(" 123😀\n한글!")
+    let text = all.finish()
+    assert initials(decompose(text, .Conjoining)) == initials(text)
+    assert compose(decompose(text, .Compatibility), .Compatibility) == text
+    assert compose(decompose(text, .Conjoining), .Conjoining) == text
+    assert from_keys(to_keys(text)) == text
+}

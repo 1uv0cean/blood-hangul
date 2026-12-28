@@ -1,0 +1,53 @@
+namespace hangul
+
+/// Unknown means empty or a final scalar whose Korean pronunciation is not inferred.
+@derive(Copy, Eq, Show)
+pub enum Ending { Unknown, Vowel, Consonant, Rieul }
+
+@derive(Copy, Eq, Show)
+pub enum Particle { Topic, Subject, Object, And, Direction }
+
+/// Inspects exactly the final scalar without trimming or skipping punctuation.
+/// Accepts modern syllables, compatibility vowels/consonants and conjoining V/T.
+pub fn ending(text: str) -> Ending {
+    let last: u32 = 0
+    if text.len() == 0 { return .Unknown }
+    for cp: u32 in text.chars() { last = cp }
+    if split_syllable(last) is .Some(s) {
+        if s.final == 0 { .Vowel } else if s.final == 8 { .Rieul } else { .Consonant }
+    } else if (last >= 0x314f && last <= 0x3163) || (last >= 0x1161 && last <= 0x1175) {
+        .Vowel
+    } else if last == 0x3139 || last == 0x11af { .Rieul
+    } else if (last >= 0x3131 && last <= 0x314e) || (last >= 0x11a8 && last <= 0x11c2) {
+        .Consonant
+    } else { .Unknown }
+}
+
+/// Unknown is None rather than a guess about Latin text, digits, punctuation or emoji.
+pub fn has_batchim(text: str) -> Option<bool> {
+    match ending(text) {
+        .Unknown => .None, .Vowel => .Some(false), .Consonant | .Rieul => .Some(true)
+    }
+}
+
+/// Returns only the selected suffix. Direction uses 로 for a vowel or a single ㄹ final.
+pub fn particle(text: str, kind: Particle) -> Option<str> {
+    let e = ending(text)
+    if e == .Unknown { return .None }
+    let consonant = e == .Consonant || e == .Rieul
+    .Some(match kind {
+        .Topic => if consonant { "은" } else { "는" },
+        .Subject => if consonant { "이" } else { "가" },
+        .Object => if consonant { "을" } else { "를" },
+        .And => if consonant { "과" } else { "와" },
+        .Direction => if e == .Consonant { "으로" } else { "로" }
+    })
+}
+
+/// Appends the selected suffix; unknown endings return None and never discard input.
+pub fn with_particle(text: str, kind: Particle) -> Option<str> {
+    let .Some(suffix) = particle(text, kind) else { return .None }
+    let out = std.text.Builder.from_str(text)
+    out.push_str(suffix)
+    .Some(out.finish())
+}

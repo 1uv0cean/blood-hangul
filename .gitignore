@@ -1,0 +1,7 @@
+.cache/
+.blood/
+*.exe
+*.pdb
+*.obj
+*.ll
+*.bc
