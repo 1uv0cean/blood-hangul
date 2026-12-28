@@ -1,0 +1,178 @@
+"""Type on the real KeliBoard with `input tap` and check what the playground shows. Started by run.sh."""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+SERIAL = os.environ['ANDROID_SERIAL']
+OUT = os.environ['EVIDENCE']
+IME_PACKAGE = os.environ['IME_PACKAGE']
+assert re.fullmatch(r'emulator-55\d\d', SERIAL), SERIAL
+
+# Calibrate here after a real run: compare NN-*.png and keys.json.
+# A key is (row 0-3, x as a fraction of the keyboard width).
+STRIP_DP = 40  # toolbar/suggestion strip above the four key rows
+KEYS = {
+    'ㄱ': (0, .35),   # ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ
+    'ㄴ': (1, .20),   # ㅁㄴㅇㄹㅎㅗㅓㅏㅣ (half-key indent)
+    'ㄹ': (1, .40),
+    'ㅎ': (1, .50),
+    'ㅏ': (1, .80),
+    'ㅡ': (2, .80),   # shift ㅋㅌㅊㅍㅠㅜㅡ delete
+    'del': (2, .925),
+    'lang': (3, .30),  # only used when the keyboard starts in English
+    'space': (3, .55),
+}
+TARGET = '한글 교실'
+
+
+def adb(*args):
+    return subprocess.run(['adb', '-s', SERIAL, *args], check=True, capture_output=True,
+                          timeout=60).stdout.decode('utf-8', 'replace')
+
+
+def state():
+    lines = adb('logcat', '-d', '-v', 'raw', '-s', 'HANGUL:I').splitlines()
+    for line in reversed(lines):
+        parts = line.split(' ', 3)
+        if len(parts) == 4 and parts[3].startswith('"'):
+            page = json.loads(json.loads(parts[3]))
+            page['web'] = [int(n) for n in parts[:3]]
+            return page
+    return None
+
+
+def wait(what, ready, seconds=15):
+    end = time.time() + seconds
+    while True:
+        value = ready()
+        if value:
+            return value
+        if time.time() > end:
+            raise AssertionError(f'timed out: {what}; last state: {json.dumps(state(), ensure_ascii=False)}')
+        time.sleep(.3)
+
+
+def save(name):
+    with open(f'{OUT}/{name}.png', 'wb') as f:
+        subprocess.run(['adb', '-s', SERIAL, 'exec-out', 'screencap', '-p'], check=True, stdout=f, timeout=60)
+    remote = f'/sdcard/ui-{name}.xml'
+    try:
+        # --windows also lists the IME window where the image supports it.
+        adb('shell', f'uiautomator dump --windows {remote}; test -s {remote} || uiautomator dump {remote}')
+        adb('pull', remote, f'{OUT}/{name}.xml')
+    except subprocess.SubprocessError as error:
+        print(f'UI dump failed for {name}: {error}', file=sys.stderr)
+
+
+def frame(kind):
+    found = re.search(rf'type={kind} frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\] visible=true',
+                      adb('shell', 'dumpsys', 'window'))
+    return [int(n) for n in found.groups()] if found else None
+
+
+def keyboard_points():
+    left, top, right, bottom = wait('IME window', lambda: frame('ime'))
+    nav = frame('navigationBars')
+    if nav and top < nav[1] < bottom:
+        bottom = nav[1]
+    density = int(re.findall(r'density: (\d+)', adb('shell', 'wm', 'density'))[-1]) / 160
+    first = top + STRIP_DP * density
+    height = (bottom - first) / 4
+    points = {key: (round(left + x * (right - left)), round(first + (row + .5) * height))
+              for key, (row, x) in KEYS.items()}
+    with open(f'{OUT}/keys.json', 'w', encoding='utf-8') as f:
+        json.dump({'keyboard': [left, top, right, bottom], 'density': density, 'points': points},
+                  f, ensure_ascii=False, indent=2)
+    return points
+
+
+def tap(point):
+    adb('shell', 'input', 'tap', str(point[0]), str(point[1]))
+
+
+def marks(page):
+    return [hit['marks'] for hit in page['hits'] if hit['text'] == TARGET]
+
+
+step = 0
+
+
+def press(points, key, value, mark=None):
+    """Tap one key; the field must become `value` through trusted input and TARGET must highlight `mark`."""
+    global step
+    step += 1
+    before = state()['trusted']
+    tap(points[key])
+
+    def ready():
+        page = state()
+        ok = page['value'] == value and page['trusted'] > before and page['focused'] and not page['untrusted']
+        if mark:
+            ok = ok and [[m.strip() for m in row] for row in marks(page)] == [[mark]]
+        return ok and page
+    try:
+        page = wait(f'step {step}: {key} -> {value!r}, mark {mark!r}', ready)
+    finally:
+        save(f'{step:02d}-{key}')
+    print(f'OK {step:02d} {key}: {value!r} {marks(page)}', flush=True)
+    return page
+
+
+def main():
+    page = wait('playground ready', lambda: (p := state()) and p['hits'] and p, 90)
+    time.sleep(1)  # let scrollIntoView settle
+    page = state()
+    print('Testing', page['version'], flush=True)
+    assert page['value'] == 'ㅎㄱ', page
+    assert marks(page) == [['한글']], page
+    save('00-loaded')
+    x, y, width = page['web']
+    scale = width / page['inner']
+    left, top, w, h = page['rect']
+    # Right of the text puts the caret at its end; stay clear of the search field's clear button.
+    tap((round(x + (left + w * .6) * scale), round(y + (top + h / 2) * scale)))
+    wait('#q focused', lambda: state()['focused'])
+    wait('IME window', lambda: frame('ime'), 30)
+    time.sleep(3)  # first KeliBoard start and the resize animation
+    current = adb('shell', 'settings', 'get', 'secure', 'default_input_method').strip()
+    assert current.startswith(IME_PACKAGE + '/'), current
+    save('00-keyboard')
+    points = keyboard_points()
+
+    press(points, 'del', 'ㅎ', '한')
+    press(points, 'del', '')
+
+    # The first real key also tells which layout is active.
+    before = state()['trusted']
+    tap(points['ㅎ'])
+    typed = wait('first key', lambda: (p := state())['trusted'] > before and p['value'])
+    if typed.isascii():
+        print(f'Keyboard started in a Latin layout ({typed!r}); switching with the language key')
+        save('00-latin')
+        press(points, 'del', '')
+        tap(points['lang'])
+        time.sleep(1)
+    else:
+        press(points, 'del', '')
+
+    for key, value, mark in [('ㅎ', 'ㅎ', '한'), ('ㅏ', '하', '한'), ('ㄴ', '한', '한'),
+                             ('ㄱ', '한ㄱ', '한글'), ('ㅡ', '한그', '한글'), ('ㄹ', '한글', '한글')]:
+        press(points, key, value, mark)
+    press(points, 'del', '한그', '한글')  # two-set IMEs remove one jamo while composing
+    page = press(points, 'ㄹ', '한글', '한글')
+    ended = page['ended']
+    page = press(points, 'space', '한글 ', '한글')
+    page = wait('composition committed', lambda: (p := state())['ended'] >= max(ended, 1) and p)
+    assert page['composing'] > 0, 'no composing input was seen: the text did not come from an IME composition'
+    assert not page['untrusted'], page
+    print(f'PASS: trusted={page["trusted"]} composing={page["composing"]} compositionend={page["ended"]}')
+
+
+try:
+    main()
+finally:
+    with open(f'{OUT}/state.json', 'w', encoding='utf-8') as f:
+        json.dump(state(), f, ensure_ascii=False, indent=2)

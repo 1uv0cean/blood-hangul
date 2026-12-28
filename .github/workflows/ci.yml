@@ -15,14 +15,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            device: ios
+          - os: ubuntu-24.04
+            device: android
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Allow this runner to access KVM
+        if: matrix.device == 'android'
+        run: sudo chown "$USER" /dev/kvm
       - name: Tap Korean keys on the system keyboard
         env:
           DEMO_URL: https://1uv0cean.github.io/blood-hangul/

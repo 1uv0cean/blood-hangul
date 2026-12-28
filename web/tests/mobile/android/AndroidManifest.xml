@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hanguldroid">
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <!-- targetSdk stays at 34 (run.sh): 35 forces edge-to-edge and adjustResize stops resizing the WebView. -->
+  <application android:label="hanguldroid" android:usesCleartextTraffic="true"
+      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+    <activity android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize"/>
+  </application>
+</manifest>
