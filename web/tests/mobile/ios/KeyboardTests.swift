@@ -10,8 +10,10 @@ final class KeyboardTests: XCTestCase {
     }
 
     // Read through accessibility so the test never writes the DOM or synthesizes composition events.
+    // On a busy runner, the accessibility label can lag behind WebKit's painted text.
+    // Wait for the expected value and event count without repeating the keystroke.
     func waitFor(_ values: [String], mark: String? = nil, focused: Bool? = nil, after: Int = -1,
-                 timeout: TimeInterval = 5) throws -> Observation {
+                 timeout: TimeInterval = 30) throws -> Observation {
         let report = app.staticTexts["observation"]
         let end = Date().addingTimeInterval(timeout)
         var last = ""
@@ -47,7 +49,7 @@ final class KeyboardTests: XCTestCase {
         app.launchEnvironment["DEMO_URL"] = "__DEMO_URL__"
         app.launchArguments = ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
         app.launch()
-        var seen = try waitFor(["ㅎㄱ"], mark: "한글", timeout: 30)
+        var seen = try waitFor(["ㅎㄱ"], mark: "한글")
         XCTAssertEqual(seen.version, "__EXPECTED_VERSION__")
         let field = app.webViews.searchFields.firstMatch
         let control = field.waitForExistence(timeout: 4) ? field : app.webViews.textFields.firstMatch
