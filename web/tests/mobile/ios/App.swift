@@ -20,9 +20,12 @@ final class App: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
           setInterval(() => {
             const row = Array.from(document.querySelectorAll('#hits .text'))
               .find(node => node.textContent === '한글 교실')
+            const v = visualViewport, first = document.querySelector('#hits li')
+            const onScreen = !!first && field.getBoundingClientRect().top >= v.offsetTop - 1 &&
+              first.getBoundingClientRect().bottom <= v.offsetTop + v.height + 1
             const state = JSON.stringify({
               query: field.value, mark: row?.querySelector('mark')?.textContent.trim() || '',
-              focus: field === document.activeElement, inputs, starts, ends,
+              focus: field === document.activeElement, inputs, starts, ends, onScreen,
               version: document.querySelector('.release span')?.textContent
             })
             if (state !== previous) window.webkit.messageHandlers.observation.postMessage(state)

@@ -285,6 +285,19 @@ async function mobile(browser, url) {
   const q = page.locator('#q');
   const state = () => q.evaluate(i => [i.value, i.selectionStart, document.activeElement === i]);
   await q.tap();
+  // The keyboard can leave very little space above it. Check focus and the first result together.
+  const initialSize = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 360 });
+  await q.fill('한그');
+  await page.waitForFunction(() => {
+    const v = visualViewport;
+    const input = document.querySelector('#q');
+    const hit = document.querySelector('#hits li');
+    return input === document.activeElement && input.getBoundingClientRect().top >= v.offsetTop - 1 &&
+      hit && hit.getBoundingClientRect().bottom <= v.offsetTop + v.height + 1;
+  });
+  assert.deepEqual(await page.locator('#hits mark').allTextContents(), ['한글']);
+  await page.setViewportSize(initialSize);
   // Layout correction reads key case (Rk is 까, rk is 가), so phones must not capitalize or correct keys.
   for (const id of ['q', 'keys']) {
     for (const name of ['autocapitalize', 'autocorrect']) {

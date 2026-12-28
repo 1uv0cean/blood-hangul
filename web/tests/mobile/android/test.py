@@ -196,7 +196,7 @@ def check_limit():
 
 def main():
     page = wait('playground ready', lambda: (p := state()) and p['hits'] and p, 90)
-    time.sleep(1)  # let scrollIntoView settle
+    time.sleep(1)  # wait for the first layout to settle
     page = state()
     print('Testing', page['version'], flush=True)
     assert page['version'] == os.environ['EXPECTED_VERSION'], page
@@ -239,6 +239,7 @@ def main():
     for key, value, mark in [('ㄱ', '한글 ㄱ', '한글 교'), ('ㅛ', '한글 교', '한글 교'),
                              ('ㅅ', '한글 굣', TARGET), ('ㅣ', '한글 교시', TARGET), ('ㄹ', TARGET, TARGET)]:
         page = press(points, key, value, mark)
+    wait('query and first result visible above the keyboard', lambda: state()['onScreen'])
     save('typed')
     # Tap the non-interactive help text under #q. Focus must leave the field without losing text.
     tap((points['ㅎ'][0], 340))

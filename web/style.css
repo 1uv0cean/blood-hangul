@@ -213,6 +213,14 @@ dialog textarea { margin-block: 10px; font: 14px/1.6 var(--mono); }
   .hits .range, .hits .meta { font-size: 11px; }
   .chips button, .seg button { padding-inline: 7px; }
 }
+/* Keep room for the first result above a short phone keyboard without shrinking tap targets. */
+@media (max-width: 610px) and (pointer: coarse) {
+  #q-help { margin-top: 5px; }
+  #panel-search .chips { margin-top: 8px; }
+  #advanced { margin-top: 4px; }
+  #advanced:not([open]) ~ .result-head { margin-top: 0; padding-bottom: 2px; }
+  .hits li { padding-block: 7px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   button, a { transition: background-color .14s, border-color .14s, color .14s; }
   .tabs button[aria-selected="true"]::after { animation: underline .18s ease-out; }

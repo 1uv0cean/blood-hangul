@@ -5,7 +5,7 @@ final class KeyboardTests: XCTestCase {
     struct Observation: Decodable {
         let query, mark, version: String
         let inputs, starts, ends: Int
-        let focus: Bool
+        let focus, onScreen: Bool
     }
 
     // Read through accessibility so the test never writes the DOM or synthesizes composition events.
@@ -111,6 +111,7 @@ final class KeyboardTests: XCTestCase {
         try enter("ㅣ", "한글 교시", "한글 교실")
         try enter("ㄹ", "한글 교실", "한글 교실")
         try save("ios-phrase")
+        XCTAssertTrue(seen.onScreen, "Keyboard obscured the query or first result")
         tapKey(space)
         seen = try waitFor(["한글 교실 "], mark: "한글 교실", after: seen.inputs)
         XCTAssertEqual(seen.starts, seen.ends)
