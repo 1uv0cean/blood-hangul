@@ -1,0 +1,9 @@
+/// WebAssembly C ABI over the pure hangul package. SPDX-License-Identifier: MIT
+// web/build.mjs stages this package beside a copy of the root package as `hangul`.
+Package {
+    name: "hangul_web"
+    src: "."
+    caps: []
+    ffi: Ffi { symbols: ["hangul_text", "hangul_find"] }
+    deps: [Dep { name: "hangul", source: .Path { path: "../hangul" }, caps: [] }]
+}

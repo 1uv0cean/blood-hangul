@@ -1,0 +1,81 @@
+namespace hangul
+
+priv fn found(text: str, query: str) -> str {
+    let .Some(m) = find_match(text, query) else { return "<none>" }
+    text[m.start..m.end].clone()
+}
+
+test "search initials are wildcards only where written alone" {
+    for text in ["한글", "한국", "환경"] { assert SearchQuery.new("ㅎㄱ").matches(text) }
+    let han = SearchQuery.new("한ㄱ")
+    assert han.matches("한글")
+    assert han.matches("한국")
+    assert !han.matches("환경")
+    let literal = SearchQuery.new("한글")
+    assert literal.matches("한글")
+    assert !literal.matches("한국")
+    assert !literal.matches("ㅎㄱ")
+    assert found("ㅎㄱ", "ㅎㄱ") == "ㅎㄱ"
+    assert found("\u{1112}\u{1100}", "ㅎㄱ") == "\u{1112}\u{1100}"
+    assert found("한글", "\u{1112}\u{1100}") == "한글"
+    assert found("ㅎㄱ", "\u{1112}\u{1100}") == "ㅎㄱ"
+    assert found("까", "ㄱ") == "<none>"
+    assert found("까", "ㄲ") == "까"
+    assert found("값", "ㄳ") == "<none>"
+    assert found("ㄳ", "ㄳ") == "ㄳ"
+    assert found("아", "ㅏ") == "<none>"
+}
+
+test "search empty, boundaries, case and NUL" {
+    assert find_match("", "") == .None
+    assert find_match("abc", "") == .None
+    assert find_match("", "a") == .None
+    assert !SearchQuery.new("").matches("abc")
+    assert found("한 글", "ㅎㄱ") == "<none>"
+    assert found("한😀글", "ㅎㄱ") == "<none>"
+    assert found("한 😀글", "ㄴ") == "<none>"
+    assert found("한 😀글", "ㅎ 😀ㄱ") == "한 😀글"
+    assert found("abc", "B") == "<none>"
+    assert found("x\u{0}한", "\u{0}ㅎ") == "\u{0}한"
+    assert found("한", "한글") == "<none>"
+}
+
+test "search canonical syllables across forms" {
+    let forms: Vec<str> = ["한", "\u{1112}\u{1161}\u{11ab}", "하\u{11ab}"]
+    for text in forms {
+        for query in forms {
+            assert find_match(text, query) == .Some(Match { start: 0, end: text.len() })
+        }
+        assert found(text, "ㅎ") == text
+        // A complete syllable is one unit: no partial prefix match.
+        assert found(text, "하") == "<none>"
+        assert found(text, "\u{1112}\u{1161}") == "<none>"
+        assert found(text, "\u{11ab}") == "<none>"
+    }
+    assert found("하", "\u{1112}\u{1161}") == "하"
+    assert found("한\u{11ab}", "한") == "한"
+    assert found("한\u{11ab}", "\u{11ab}") == "\u{11ab}"
+    assert found("\u{1161}\u{11ab}", "\u{1161}\u{11ab}") == "\u{1161}\u{11ab}"
+    assert found("\u{1112}x\u{1161}", "ㅎx") == "\u{1112}x"
+}
+
+test "search returns earliest original byte range" {
+    assert find_match("A😀한글 한국", "ㅎㄱ") == .Some(Match { start: 5, end: 11 })
+    let nfd = decompose("😀대한민국!", .Conjoining)
+    assert found(nfd, "한ㅁ") == decompose("한민", .Conjoining)
+    assert find_match(nfd, "ㄷ") == .Some(Match { start: 4, end: 10 })
+    assert found("가가가나", "가가나") == "가가나"
+    assert found("ㅎㅎ한글", "ㅎㄱ") == "한글"
+    assert found("abababc", "ababc") == "ababc"
+}
+
+test "search long repeated and mixed text" {
+    let out = std.text.Builder.new()
+    for _ in 0u64..2000u64 { out.push_str("하\u{11ab}a😀") }
+    let head = out.finish()
+    let text = "${head}한글"
+    let query = SearchQuery.new("ㅎㄱ")
+    assert query.find(text) == .Some(Match { start: head.len(), end: text.len() })
+    assert !query.matches(head)
+    assert query.matches(text)
+}

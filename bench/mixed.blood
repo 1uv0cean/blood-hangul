@@ -1,0 +1,47 @@
+namespace hangul_bench
+
+// v0.2.0 only: mixed syllable + initial search over the same rows as scale.blood.
+
+priv fn mixed_queries() -> Vec<str> { ["한ㄱ", "서ㅇ"] }
+
+priv fn mixed_offsets(found: Option<hangul.Match>) -> u64 {
+    let .Some(m) = found else { return 0 }
+    m.start.wrapping_add(m.end)
+}
+
+priv fn mixed_prepared_sum(rows: Vec<str>, query: hangul.SearchQuery) -> u64 {
+    let sum: u64 = 0
+    for row in rows { sum = sum.wrapping_add(mixed_offsets(query.find(row))) }
+    sum
+}
+
+priv fn mixed_direct_sum(rows: Vec<str>, query: str) -> u64 {
+    let sum: u64 = 0
+    for row in rows { sum = sum.wrapping_add(mixed_offsets(hangul.find_match(row, query))) }
+    sum
+}
+
+pub fn bench_mixed_prepared(mut b: std.perf.Bencher) -> u64 {
+    let rows = scale_rows()
+    let text = mixed_queries()
+    let queries = [hangul.SearchQuery.new(text[0]), hangul.SearchQuery.new(text[1])]
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((mixed_prepared_sum(rows, queries[i])).black_box())
+    }
+    sum
+}
+
+pub fn bench_mixed_direct(mut b: std.perf.Bencher) -> u64 {
+    let rows = scale_rows()
+    let queries = mixed_queries()
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((mixed_direct_sum(rows, queries[i])).black_box())
+    }
+    sum
+}

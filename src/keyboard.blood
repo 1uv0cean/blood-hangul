@@ -23,19 +23,20 @@ priv fn key_jamo(cp: u32) -> Option<u32> {
 /// Shift affects only R E Q T W O P; other uppercase keys equal lowercase keys.
 pub fn from_keys(text: str) -> str {
     let out = std.text.Builder.new()
-    let run = std.text.Builder.new()
+    // One jamo buffer, reused by every letter run.
+    let run: Vec<u32> = []
     for cp: u32 in text.chars() {
         if key_jamo(cp) is .Some(jamo) {
-            let _ = run.push_scalar(jamo)
+            run.push(jamo)
         } else {
             if !run.is_empty() {
-                out.push_str(compose(run.to_str(), .Compatibility))
+                compose_compat_into(run, mut out)
                 run.clear()
             }
             let _ = out.push_scalar(cp)
         }
     }
-    if !run.is_empty() { out.push_str(compose(run.to_str(), .Compatibility)) }
+    if !run.is_empty() { compose_compat_into(run, mut out) }
     out.finish()
 }
 
@@ -62,18 +63,27 @@ priv fn jamo_keys(cp: u32) -> Option<str> {
     }
 }
 
+priv fn push_keys(mut out: std.text.Builder, cp: u32) {
+    if jamo_keys(cp) is .Some(keys) { out.push_str(keys) }
+    else { let _ = out.push_scalar(cp) }
+}
+
 /// Canonical two-set keystrokes for modern syllables and modern compatibility/conjoining jamo.
 /// Unrecognized scalars (including ASCII) pass through; this is not reversible on arbitrary text.
 pub fn to_keys(text: str) -> str {
     let out = std.text.Builder.new()
-    let jamo = decompose(text, .Compatibility)
-    for original: u32 in jamo.chars() {
+    for original: u32 in text.chars() {
         let cp = original
+        if split_syllable(cp) is .Some(s) {
+            push_keys(mut out, INITIALS[s.initial.to_u64()])
+            push_keys(mut out, 0x314f + s.medial)
+            if s.final != 0 { push_keys(mut out, FINALS[s.final.to_u64()]) }
+            continue
+        }
         if cp >= 0x1100 && cp <= 0x1112 { cp = INITIALS[(cp - 0x1100).to_u64()] }
         else if cp >= 0x1161 && cp <= 0x1175 { cp = 0x314f + cp - 0x1161 }
         else if cp >= 0x11a8 && cp <= 0x11c2 { cp = FINALS[(cp - 0x11a7).to_u64()] }
-        if jamo_keys(cp) is .Some(keys) { out.push_str(keys) }
-        else { let _ = out.push_scalar(cp) }
+        push_keys(mut out, cp)
     }
     out.finish()
 }

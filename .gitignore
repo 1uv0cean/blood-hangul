@@ -5,3 +5,4 @@
 *.obj
 *.ll
 *.bc
+/web/tests/node_modules/

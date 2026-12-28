@@ -1,0 +1,49 @@
+namespace hangul_bench
+
+test "large list index equals row scan and queries have the intended frequency" {
+    let rows = scale_rows()
+    assert rows.len() == 10000
+    let index = hangul.InitialIndex.new(rows)
+    let common = scale_common()
+    let rare = scale_rare()
+    let absent = scale_absent()
+    // The literals below are the benchmark queries.
+    assert common == ["ㅎㄱ", "ㅅㅇ"] && rare == ["ㄷㅅㄱ", "ㅊㅁㄷ"] && absent == ["ㅃㅉ", "ㅋㄸ"]
+    for q in ["ㅎㄱ", "ㅅㅇ", "ㄷㅅㄱ", "ㅊㅁㄷ", "ㅃㅉ", "ㅋㄸ"] {
+        let expected: Vec<u64> = []
+        for i in 0u64..rows.len() {
+            if hangul.contains_initials(rows[i], q) { expected.push(i) }
+        }
+        assert index.count(q) == expected.len()
+        assert index.find_all(q) == expected
+        if q == common[0] { assert expected.len() == 2901 }
+        if q == common[1] { assert expected.len() == 2050 }
+        if q == rare[0] { assert expected.len() == 46 }
+        if q == rare[1] { assert expected.len() == 49 }
+        if q == absent[0] || q == absent[1] { assert expected.len() == 0 }
+    }
+}
+
+test "mixed prepared and direct search agree on every row" {
+    let rows = scale_rows()
+    for text in mixed_queries() {
+        let query = hangul.SearchQuery.new(text)
+        let hits: u64 = 0
+        for row in rows {
+            let found = query.find(row)
+            assert found == hangul.find_match(row, text)
+            if found is .Some(_) { hits += 1 }
+        }
+        assert hits == (if text == "한ㄱ" { 918u64 } else { 1037u64 })
+        assert mixed_prepared_sum(rows, query) == mixed_direct_sum(rows, text)
+    }
+}
+
+test "keyboard benchmark inputs are converted" {
+    let inputs = scale_keyboard_inputs()
+    for text in inputs {
+        let out = hangul.from_keys(text)
+        assert out != text && out.contains("😀")
+    }
+    assert hangul.from_keys(inputs[0]).contains("안녕 😀  한글 123 가!")
+}

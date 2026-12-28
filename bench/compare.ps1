@@ -1,17 +1,17 @@
 # Compare both implementations with the same benchmark files and compiler.
-# Run from a Git clone containing v0.1.0. No checkout or branch switch is required.
+# Run from a Git clone containing v0.1.1. No checkout or branch switch is required.
 param([string]$Blood = 'blood')
 $ErrorActionPreference = 'Stop'
 $compiler = (Get-Command $Blood -CommandType Application | Select-Object -First 1).Source
 $root = Split-Path -Parent $PSScriptRoot
-$baseCommit = '559c49caf358174e4e8a4618db900e8429ceaba6'
-$base = 'v0.1.0'
-$current = 'v0.1.1'
-if ((Get-Content -LiteralPath "$root/package.blood" -Raw) -notmatch 'version:\s*"0\.1\.1"') {
-    throw 'Run the comparison in a v0.1.1 source tree.'
+$baseCommit = '917d6b9434544e3dc6f6fcaf4e78562f16c65f6f'
+$base = 'v0.1.1'
+$current = 'v0.2.0'
+if ((Get-Content -LiteralPath "$root/package.blood" -Raw) -notmatch 'version:\s*"0\.2\.0"') {
+    throw 'Run the comparison in a v0.2.0 source tree.'
 }
-$resolved = git -C $root rev-parse 'v0.1.0^{commit}'
-if ($LASTEXITCODE -or $resolved -ne $baseCommit) { throw 'Fetch the original v0.1.0 tag first.' }
+$resolved = git -C $root rev-parse 'v0.1.1^{commit}'
+if ($LASTEXITCODE -or $resolved -ne $baseCommit) { throw 'Fetch the original v0.1.1 tag first.' }
 $version = & $compiler --version
 if ($LASTEXITCODE -or $version -notmatch '^blood 0\.0\.25\b') { throw 'Use Blood 0.0.25.' }
 $dest = Join-Path $root ('.cache/compare-' + [Guid]::NewGuid().ToString('N'))
@@ -31,10 +31,10 @@ foreach ($label in @($base, $current)) {
     $path = Join-Path $dest $label
     $bench = Join-Path $path 'bench'
     New-Item -ItemType Directory -Path $bench | Out-Null
-    Copy-Item -LiteralPath "$PSScriptRoot/package.blood", "$PSScriptRoot/main.blood", "$PSScriptRoot/cases.blood" -Destination $bench
+    Copy-Item -LiteralPath "$PSScriptRoot/package.blood", "$PSScriptRoot/main.blood", "$PSScriptRoot/cases.blood", "$PSScriptRoot/index.blood", "$PSScriptRoot/scale.blood" -Destination $bench
     [IO.File]::WriteAllText("$path/workspace.blood", 'Workspace { members: [".", "bench"], toolchain: "0.0.25" }', $utf8)
 }
-Copy-Item -LiteralPath "$PSScriptRoot/index.blood" -Destination "$currentDir/bench"
+Copy-Item -LiteralPath "$PSScriptRoot/mixed.blood" -Destination "$currentDir/bench"
 
 # AB, BA, AB, BA balances the position of each version in a pair.
 $stats = @{}
@@ -50,7 +50,7 @@ foreach ($round in 1..4) {
         } finally { Pop-Location }
         $json = $out -join [Environment]::NewLine
         $report = $json | ConvertFrom-Json
-        $expected = if ($label -eq $base) { 30 } else { 33 }
+        $expected = if ($label -eq $base) { 39 } else { 41 }
         if (!$report.ok -or $report.benchmarks.Count -ne $expected) { throw "Unexpected benchmark count for $label" }
         [IO.File]::WriteAllText("$raw/$label-$round.json", $json, $utf8)
         foreach ($entry in $report.benchmarks) {

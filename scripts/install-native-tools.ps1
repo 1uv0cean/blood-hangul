@@ -20,8 +20,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $llvmCache '7zip/7z.exe'))) {
     & (Join-Path $llvmCache '7zr.exe') x (Join-Path $llvmCache '7z2606-x64.exe') ('-o' + (Join-Path $llvmCache '7zip')) -y
     if ($LASTEXITCODE) { throw '7-Zip extraction failed.' }
 }
-if (-not (Test-Path -LiteralPath (Join-Path $llvmCache '21.1.8/bin/clang.exe'))) {
-    & (Join-Path $llvmCache '7zip/7z.exe') x (Join-Path $llvmCache 'LLVM-21.1.8-win64.exe') ('-o' + (Join-Path $llvmCache '21.1.8')) -y 'bin/clang.exe' 'bin/lld-link.exe' 'bin/llvm-ar.exe' 'lib/clang/*' 'LICENSE.txt'
+if (!(Test-Path -LiteralPath (Join-Path $llvmCache '21.1.8/bin/clang.exe')) -or
+    !(Test-Path -LiteralPath (Join-Path $llvmCache '21.1.8/bin/wasm-ld.exe'))) {
+    & (Join-Path $llvmCache '7zip/7z.exe') x (Join-Path $llvmCache 'LLVM-21.1.8-win64.exe') ('-o' + (Join-Path $llvmCache '21.1.8')) -y 'bin/clang.exe' 'bin/lld-link.exe' 'bin/wasm-ld.exe' 'bin/llvm-ar.exe' 'lib/clang/*' 'LICENSE.txt'
     if ($LASTEXITCODE) { throw 'LLVM extraction failed.' }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $sdkCache 'x64/c/um/x64/kernel32.Lib'))) {

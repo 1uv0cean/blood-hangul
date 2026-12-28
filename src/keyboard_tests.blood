@@ -22,3 +22,39 @@ test "two set nonletter boundaries preserved" {
     assert to_keys("A😀한글! 123") == "A😀gksrmf! 123"
     assert to_keys("") == ""
 }
+
+test "letter runs never compose across boundaries" {
+    // One row per boundary kind: digit, space, newline, emoji, existing syllable and jamo.
+    assert from_keys("rk1s rk\ns😀k") == "가1ㄴ 가\nㄴ😀ㅏ"
+    assert from_keys("rk한s rㅏ ㄱk hㅏk") == "가한ㄴ ㄱㅏ ㄱㅏ ㅗㅏㅏ"
+    assert from_keys("rkqt,qt;rkqtk!rhk?h.k") == "값,ㅂㅅ;갑사!과?ㅗ.ㅏ"
+    assert from_keys("!rk!") == "!가!"
+    assert from_keys("!!") == "!!"
+    // Standalone keyboard runs have no syllable to accept a compound.
+    assert from_keys(to_keys("ㅘ ㄳ")) == "ㅗㅏ ㄱㅅ"
+}
+
+test "long text and many letter runs" {
+    let keys = std.text.Builder.new()
+    let text = std.text.Builder.new()
+    for _ in 0u64..600u64 {
+        // A long run followed by short ones exercises reuse after both lengths.
+        keys.push_str("dkssudgktpdyrkqtk 1r2k3rk한R k-")
+        text.push_str("안녕하세요갑사 1ㄱ2ㅏ3가한ㄲ ㅏ-")
+    }
+    assert from_keys(keys.to_str()) == text.to_str()
+    let run = std.text.Builder.new()
+    let syllables = std.text.Builder.new()
+    for _ in 0u64..2000u64 {
+        run.push_str("rkqt")
+        syllables.push_str("값")
+    }
+    assert from_keys(run.to_str()) == syllables.to_str()
+    assert to_keys(syllables.to_str()) == run.to_str()
+}
+
+test "to keys handles every representation in one string" {
+    // Precomposed, compatibility, conjoining, LV plus trailing jamo and unsupported scalars.
+    assert to_keys("값ㄳㅘ\u{1112}\u{1161}\u{11ab}하\u{11ab}") == "rkqtrthkgksgks"
+    assert to_keys("A 1😀\u{3130}\u{3164}\u{1113}\u{1160}\u{11c3}é") == "A 1😀\u{3130}\u{3164}\u{1113}\u{1160}\u{11c3}é"
+}

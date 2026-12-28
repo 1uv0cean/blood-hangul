@@ -1,0 +1,69 @@
+/// Byte-buffer ABI for web/engine.mjs. All text processing is done by the hangul package.
+namespace hangul_web
+
+// Per-argument limit in UTF-8 bytes. Mirrored in web/engine.mjs.
+priv const MAX_INPUT: u64 = 4096
+
+// Negative results. -1 means "no result" (no match, or unknown particle ending).
+priv const NONE: i32 = -1
+priv const BAD_UTF8: i32 = -2
+priv const TOO_LONG: i32 = -3
+priv const BAD_OP: i32 = -4
+priv const SMALL_OUTPUT: i32 = -5
+
+priv fn emit(text: str, mut out: [u8]) -> i32 {
+    let bytes: [u8] = text
+    if bytes.len() > out.len() { return SMALL_OUTPUT }
+    for i in 0u64..bytes.len() { out[i] = bytes[i] }
+    bytes.len().to_u32().to_i32()
+}
+
+priv fn suffixed(text: str, kind: hangul.Particle, mut out: [u8]) -> i32 {
+    let .Some(result) = hangul.with_particle(text, kind) else { return NONE }
+    emit(result, mut out)
+}
+
+priv fn apply(op: u32, text: str, mut out: [u8]) -> i32 {
+    match op {
+        0 => emit(hangul.initials(text), mut out),
+        1 => emit(hangul.from_keys(text), mut out),
+        2 => emit(hangul.to_keys(text), mut out),
+        3 => emit(hangul.decompose(text, .Compatibility), mut out),
+        4 => emit(hangul.decompose(text, .Conjoining), mut out),
+        5 => emit(hangul.compose(text, .Compatibility), mut out),
+        6 => emit(hangul.compose(text, .Conjoining), mut out),
+        7 => suffixed(text, .Topic, mut out),
+        8 => suffixed(text, .Subject, mut out),
+        9 => suffixed(text, .Object, mut out),
+        10 => suffixed(text, .And, mut out),
+        11 => suffixed(text, .Direction, mut out),
+        12 => emit(hangul.expand_initial_clusters(text), mut out),
+        _ => BAD_OP
+    }
+}
+
+/// String operation `op` (see OPS in web/engine.mjs) on UTF-8 `input`.
+/// Writes UTF-8 into `out` and returns its length, or a negative code.
+@export("hangul_text")
+pub fn text_op(op: u32, input: [u8], mut out: [u8]) -> i32 {
+    if input.len() > MAX_INPUT { return TOO_LONG }
+    let result = try { apply(op, std.bytes.to_str(input)?, mut out) } catch {
+        std.Malformed { .. } => BAD_UTF8
+    }
+    result
+}
+
+/// Earliest match as `start << 32 | end` (UTF-8 byte offsets in `text`), or a negative code.
+@export("hangul_find")
+pub fn find(text: [u8], query: [u8]) -> i64 {
+    if text.len() > MAX_INPUT || query.len() > MAX_INPUT { return TOO_LONG.to_i64() }
+    let result = try {
+        match hangul.find_match(std.bytes.to_str(text)?, std.bytes.to_str(query)?) {
+            .Some(m) => ((m.start << 32) | m.end).to_i64(),
+            .None => NONE.to_i64()
+        }
+    } catch {
+        std.Malformed { .. } => BAD_UTF8.to_i64()
+    }
+    result
+}

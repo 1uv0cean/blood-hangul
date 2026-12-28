@@ -91,3 +91,145 @@ test "initial index preserves long unchanged prefixes and mixed scalars" {
     assert initials(prefix.to_str()) == prefix.to_str()
     assert index.find_all("😀\u{1161}") == [0u64]
 }
+
+// Large enough for the auxiliary index; varied initials, boundaries, repeats and literals.
+priv fn large_rows(n: u64) -> Vec<str> {
+    let parts: Vec<str> = [
+        "대한", "민국", "한글", "학교", "서울", "부산", "ㄱ", "ㄳ", "ㅏ", " ", "😀", "-", "abc",
+        "가가가", "하\u{11ab}", "\u{1112}\u{1161}\u{11ab}", "\u{1161}", "", "값", "쌍"
+    ]
+    let rows: Vec<str> = []
+    for i in 0u64..n {
+        if i % 7u64 == 0u64 { rows.push("대한민국"); continue }
+        let row = std.text.Builder.new()
+        let seed = i * 2654435761u64 + 17u64
+        for _ in 0u64..(i % 5u64) {
+            row.push_str(parts[seed % parts.len()])
+            seed = seed / 7u64 + i * 31u64 + 1u64
+        }
+        rows.push(row.finish())
+    }
+    rows
+}
+
+priv const EDGE_QUERIES: [str; 30] = [
+    "", "ㄱ", "ㅎ", "ㅋ", "ㄱㄱ", "ㅎㄱ", "ㄷㅎ", "ㄱㅎ", "ㅎㄱㅎㄱ", "ㄷㅎㅁㄱ", "한글", "ㅎ ㄱ", "ㅎ😀ㄱ", "ㄱ ", " ㄱ",
+    "ㄳ", "ㄱㄳ", "ㄳㄱ", "ㅏ", "ㄱㅏ", "abc", "abcㄷ", "ㄱ😀", "ㅆ", "ㄱㄱㄱ", "ㅅㅇㅅㅇ", "ㅋㅋ", "없음", "\u{1161}", "ㅎㅎㅎㅎㅎㅎㅎ"
+]
+
+test "initial index auxiliary lookup equals direct search on large lists" {
+    let rows = large_rows(5000)
+    let index = InitialIndex.new(rows)
+    assert index.starts.len() == 381
+    assert index.ids.len() > rows.len()
+    for query in EDGE_QUERIES {
+        let expected: Vec<u64> = []
+        for i in 0u64..rows.len() {
+            if contains_initials(rows[i], query) { expected.push(i) }
+        }
+        assert index.find_all(query) == expected
+        assert index.count(query) == expected.len()
+        assert index.find_all(query) == expected
+    }
+}
+
+test "initial index auxiliary lookup is skipped for small or dense lists" {
+    assert InitialIndex.new(large_rows(4095)).starts.len() == 0
+    assert InitialIndex.new(large_rows(4096)).starts.len() == 381
+    // Every row holds 19 initials and over 40 adjacent pairs: above the cap.
+    let long = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㄱㄴㄱㄷㄱㄹㄱㅁㄱㅂㄱㅅㄱㅇㄱㅈㄱㅊㄱㅋㄱㅌㄱㅍㄱㅎㄴㅁㄴㅂㄴㅅㄴㅇㄴㅈ"
+    let rows: Vec<str> = []
+    for _ in 0u64..4096u64 { rows.push(long.clone()) }
+    let index = InitialIndex.new(rows)
+    assert index.starts.len() == 0
+    assert index.count("ㅎㄱ") == 4096
+    assert index.count("ㅋㅋ") == 0
+}
+
+priv fn repeated_row(row: str, n: u64) -> Vec<str> {
+    let rows: Vec<str> = []
+    for _ in 0u64..n { rows.push(row.clone()) }
+    rows
+}
+
+test "initial index density cap is 48 entries per row on average" {
+    // 19 initials and 18 pairs (37), then 11 more new pairs.
+    let at_cap = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㄱㄷㄱㄹㄱㅁㄱㅂㄱㅃㄱ"
+    let over = std.text.Builder.from_str(at_cap)
+    over.push_str("ㅅ")
+    let over_cap = over.finish()
+    let kept = InitialIndex.new(repeated_row(at_cap, 4096))
+    assert kept.starts.len() == 381
+    assert kept.ids.len() == 4096 * 48
+    let dropped = InitialIndex.new(repeated_row(over_cap, 4096))
+    assert dropped.starts.len() == 0
+    assert dropped.ids.len() == 0
+    assert kept.count("ㅎㄱ") == 4096
+    assert dropped.count("ㅎㄱ") == 4096
+    // One dense row does not disqualify a sparse list.
+    let rows = repeated_row("대한", 4096)
+    rows.push(over_cap)
+    let mixed = InitialIndex.new(rows)
+    assert mixed.starts.len() == 381
+    assert mixed.count("ㄷㅎ") == 4096
+    assert mixed.find_all("ㄱㅅ") == [4096u64]
+}
+
+test "initial index stays exact when single and pair lists tie" {
+    let rows = repeated_row("대한", 4096)
+    rows.push("ㅋㅌ")
+    rows.push("ㅋ ㅌ")
+    rows.push("ㅌㅋㅌ")
+    rows.push("ㅍㅎ")
+    let index = InitialIndex.new(rows)
+    assert index.starts.len() == 381
+    // ㅍ, ㅎ-after-ㅍ: the pair list and the first single list are the same single row.
+    assert index.find_all("ㅍㅎ") == [4099u64]
+    assert index.count("ㅍㅎ") == 1
+    // ㅋ has three rows, the pair only two.
+    assert index.find_all("ㅋㅌ") == [4096u64, 4098u64]
+    assert index.count("ㅋㅌ") == 2
+    // Two initials that are not adjacent in the needle must be rechecked.
+    assert index.find_all("ㅋ ㅌ") == [4097u64]
+    assert index.count("ㅋㅏ") == 0
+    // Longer than two initials: candidates are rechecked.
+    assert index.find_all("ㅋㅌㅋ") == []
+    assert index.find_all("ㅌㅋㅌ") == [4098u64]
+}
+
+test "initial index gives up early only when the first 256 rows exceed the density cap" {
+    // Over 48 entries per dense row: a whole index over these rows would still be within the average cap below.
+    let dense = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㄱㄷㄱㄹㄱㅁㄱㅂㄱㅃㄱㅅㄱㅆㄱㅇㄱㅈㄱㅉㄱㅊㄱㅋㄱ"
+    for (count, keys) in [(100u64, 381u64), (256u64, 0u64)] {
+        let rows = repeated_row(dense, count)
+        for _ in count..4096u64 { rows.push("대") }
+        let index = InitialIndex.new(rows)
+        assert index.starts.len() == keys
+        assert index.count("ㅎㄱ") == count
+    }
+}
+
+test "every modern initial and adjacent pair maps to the right rows" {
+    let initials = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+    let pairs: Vec<str> = []
+    for a: u32 in initials.chars() {
+        for b: u32 in initials.chars() {
+            let row = std.text.Builder.new()
+            let _ = row.push_scalar(a)
+            let _ = row.push_scalar(b)
+            pairs.push(row.finish())
+        }
+    }
+    assert pairs.len() == 361
+    for _ in 361u64..4096u64 { pairs.push("") }
+    let index = InitialIndex.new(pairs)
+    for i in 0u64..361u64 {
+        assert index.count(pairs[i]) == 1
+        assert index.find_all(pairs[i]) == [i]
+    }
+    for a: u32 in initials.chars() {
+        let letter = std.text.from_scalar(a)
+        assert index.count(letter) == 37
+        assert index.find_all(letter).len() == 37
+    }
+}

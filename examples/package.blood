@@ -1,6 +1,6 @@
 Package {
     name: "hangul_example"
-    version: "0.1.1"
+    version: "0.2.0"
     entry: "hangul_example.main"
     src: "."
     caps: []

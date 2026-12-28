@@ -1,15 +1,30 @@
 /// Explicit, caller-owned reuse of the existing initials transformation.
 namespace hangul
 
-/// Stores only transformed rows. Duplicate rows and their original order are retained.
+// Lists below this size are scanned: the scan is short and construction stays unchanged.
+priv const AUX_MIN_ROWS: u64 = 4096
+// Average posting entries (u32) allowed per row, about 192 bytes. Denser lists are scanned.
+priv const AUX_MAX_ENTRIES_PER_ROW: u64 = 48
+// Absolute ceiling (64 MiB of ids), which also keeps every u32 offset in range.
+priv const AUX_MAX_ENTRIES: u64 = 16777216
+// 19 single initials followed by 19 * 19 adjacent pairs.
+priv const AUX_KEYS: u64 = 380
+
+/// Stores transformed rows in input order, including duplicates.
 /// Construction snapshots the input; queries never mutate it or use a global cache.
-pub struct InitialIndex { priv rows: Vec<str> }
+/// Large lists also keep the row numbers containing each initial and adjacent initial pair.
+pub struct InitialIndex { priv rows: Vec<str>, priv starts: Vec<u32>, priv ids: Vec<u32> }
 
 /// Transforms each row once, copying the result into this independent search index.
 pub fn InitialIndex.new(rows: Vec<str>) -> InitialIndex {
     let prepared = Vec.with_capacity<str>(rows.len())
     for row in rows { prepared.push(initials(row)) }
-    InitialIndex { rows: move prepared }
+    let starts: Vec<u32> = []
+    let ids: Vec<u32> = []
+    if prepared.len() >= AUX_MIN_ROWS && prepared.len() < 0xffffffff {
+        initial_index_build_aux(prepared, mut starts, mut ids)
+    }
+    InitialIndex { rows: move prepared, starts: move starts, ids: move ids }
 }
 
 /// Counts matching rows, with the same contiguous search semantics as contains_initials.
@@ -33,16 +48,132 @@ pub fn InitialIndex.find_all(index: InitialIndex, query: str) -> Vec<u64> {
     } else { initial_index_find_prepared(index, query) }
 }
 
+// 0..18 for a compatibility initial starting at byte `at`, otherwise 19. Compound finals such
+// as U+3133 are not initials. 0xE3 only occurs as a lead byte, so any byte offset is safe.
+priv fn initial_id_at(bytes: [u8], at: u64) -> u64 {
+    if bytes[at] != 0xe3 || at + 2 >= bytes.len() { return 19 }
+    let tail: u64 = (bytes[at + 1].to_u64() - 0x80) * 64 + bytes[at + 2].to_u64() - 0x80
+    // U+3131 through U+314E, relative to U+3000.
+    match tail {
+        0x131 => 0, 0x132 => 1, 0x134 => 2, 0x137 => 3, 0x138 => 4, 0x139 => 5, 0x141 => 6,
+        0x142 => 7, 0x143 => 8, 0x145 => 9, 0x146 => 10, 0x147 => 11, 0x148 => 12, 0x149 => 13,
+        0x14a => 14, 0x14b => 15, 0x14c => 16, 0x14d => 17, 0x14e => 18, _ => 19
+    }
+}
+
+// Collects each row's distinct keys once, then counting-sorts them into ascending row lists.
+priv fn initial_index_build_aux(rows: Vec<str>, mut starts: Vec<u32>, mut ids: Vec<u32>) {
+    let limit = std.num.min(rows.len() * AUX_MAX_ENTRIES_PER_ROW, AUX_MAX_ENTRIES)
+    let seen = Vec.with_capacity<u64>(AUX_KEYS)
+    let sizes = Vec.with_capacity<u32>(AUX_KEYS)
+    for _ in 0u64..AUX_KEYS { seen.push(0); sizes.push(0) }
+    let keys: Vec<u32> = []
+    let ends = Vec.with_capacity<u64>(rows.len())
+    for row in 0u64..rows.len() {
+        let bytes: [u8] = rows[row]
+        let stamp = row + 1
+        let previous: u64 = 19
+        let previous_end: u64 = 0
+        for at in 0u64..bytes.len() {
+            let id = initial_id_at(bytes, at)
+            if id == 19 { continue }
+            if seen[id] != stamp { seen[id] = stamp; sizes[id] += 1; keys.push(id.to_u32()) }
+            if previous < 19 && previous_end == at {
+                let pair = 19 + previous * 19 + id
+                if seen[pair] != stamp { seen[pair] = stamp; sizes[pair] += 1; keys.push(pair.to_u32()) }
+            }
+            previous = id
+            previous_end = at + 3
+        }
+        // Give up early on dense lists instead of building most of an index and discarding it.
+        if keys.len() > limit || (row == 255 && keys.len() > 256 * AUX_MAX_ENTRIES_PER_ROW) { return }
+        ends.push(keys.len())
+    }
+    let next = Vec.with_capacity<u32>(AUX_KEYS)
+    starts.reserve(AUX_KEYS + 1)
+    ids.reserve(keys.len())
+    let total: u32 = 0
+    for key in 0u64..AUX_KEYS {
+        starts.push(total)
+        next.push(total)
+        total += sizes[key]
+    }
+    starts.push(total)
+    for _ in 0u64..keys.len() { ids.push(0) }
+    let at: u64 = 0
+    for row in 0u64..rows.len() {
+        while at < ends[row] {
+            let key = keys[at].to_u64()
+            ids[next[key].to_u64()] = row.to_u32()
+            next[key] += 1
+            at += 1
+        }
+    }
+}
+
+// Range of `ids` holding every possible match. `exact` means no row needs rechecking.
+@derive(Copy)
+priv struct InitialCandidates { from: u64, to: u64, exact: bool }
+
+// The smallest list among the needle's initials and adjacent pairs; None means scan all rows.
+priv fn initial_index_candidates(index: InitialIndex, needle: str) -> Option<InitialCandidates> {
+    if index.starts.is_empty() { return .None }
+    let bytes: [u8] = needle
+    let found = false
+    let best: u64 = 0
+    let size: u64 = 0
+    let initials_seen: u64 = 0
+    let previous: u64 = 19
+    let previous_end: u64 = 0
+    for at in 0u64..bytes.len() {
+        let id = initial_id_at(bytes, at)
+        if id == 19 { continue }
+        let key = if previous < 19 && previous_end == at { 19 + previous * 19 + id } else { id }
+        let length = (index.starts[key + 1] - index.starts[key]).to_u64()
+        // Prefer an adjacent pair over its first initial on a tie.
+        if !found || length <= size { found = true; best = key; size = length }
+        initials_seen += 1
+        previous = id
+        previous_end = at + 3
+    }
+    if !found { return .None }
+    let from = index.starts[best].to_u64()
+    .Some(InitialCandidates {
+        from: from, to: from + size,
+        exact: initials_seen <= 2 && bytes.len() == initials_seen * 3
+    })
+}
+
+// The scan loops stay in their own functions so that small lists run the same code as before.
 priv fn initial_index_count_prepared(index: InitialIndex, needle: str) -> u64 {
+    if initial_index_candidates(index, needle) is .Some(c) { return initial_index_count_candidates(index, needle, c) }
     let count: u64 = 0
     for row in index.rows { if row.contains(needle) { count += 1 } }
     count
 }
 
 priv fn initial_index_find_prepared(index: InitialIndex, needle: str) -> Vec<u64> {
+    if initial_index_candidates(index, needle) is .Some(c) { return initial_index_find_candidates(index, needle, c) }
     let matches: Vec<u64> = []
     for i in 0u64..index.rows.len() {
         if index.rows[i].contains(needle) { matches.push(i) }
+    }
+    move matches
+}
+
+priv fn initial_index_count_candidates(index: InitialIndex, needle: str, c: InitialCandidates) -> u64 {
+    if c.exact { return c.to - c.from }
+    let count: u64 = 0
+    for at in c.from..c.to { if index.rows[index.ids[at].to_u64()].contains(needle) { count += 1 } }
+    count
+}
+
+priv fn initial_index_find_candidates(index: InitialIndex, needle: str, c: InitialCandidates) -> Vec<u64> {
+    let matches: Vec<u64> = []
+    if c.exact { matches.reserve(c.to - c.from) }
+    for at in c.from..c.to {
+        let row = index.ids[at].to_u64()
+        if c.exact || index.rows[row].contains(needle) { matches.push(row) }
     }
     move matches
 }

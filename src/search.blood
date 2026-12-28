@@ -1,0 +1,103 @@
+/// Highlightable Hangul search over original UTF-8 text.
+namespace hangul
+
+/// Half-open UTF-8 byte range in the searched text: `text[start..end]` is the match.
+@derive(Copy, Eq, Show)
+pub struct Match { pub start: u64, pub end: u64 }
+
+/// A query prepared once and reused across rows; searching does not allocate.
+pub struct SearchQuery { priv units: Vec<u32> }
+
+@derive(Copy)
+priv struct SearchUnit { key: u32, end: u64 }
+
+// One unit: a complete modern syllable (precomposed, L V [T] or LV + T) or a single scalar.
+// `at` must be a scalar boundary below text.len().
+priv fn search_unit(text: str, at: u64) -> SearchUnit {
+    let first = std.text.decode_char(text, at)
+    let cp: u32 = first.c
+    let end = at + first.len
+    if cp >= 0x1100 && cp <= 0x1112 && end < text.len() {
+        let second = std.text.decode_char(text, end)
+        let v: u32 = second.c
+        if v >= 0x1161 && v <= 0x1175 {
+            cp = 0xac00 + (cp - 0x1100) * 588 + (v - 0x1161) * 28
+            end += second.len
+        }
+    }
+    if is_syllable(cp) && (cp - 0xac00) % 28 == 0 && end < text.len() {
+        let last = std.text.decode_char(text, end)
+        let t: u32 = last.c
+        if t >= 0x11a8 && t <= 0x11c2 {
+            cp += t - 0x11a7
+            end += last.len
+        }
+    }
+    SearchUnit { key: cp, end: end }
+}
+
+// Query keys at or above WILDCARD (outside Unicode) hold an initial index, decided once per query.
+priv const WILDCARD: u32 = 0x110000
+
+priv fn query_key(cp: u32) -> u32 {
+    if cp >= 0x1100 && cp <= 0x1112 { return WILDCARD + cp - 0x1100 }
+    // Only the compatibility consonant block needs the 19-entry lookup.
+    if cp >= 0x3131 && cp <= 0x314e {
+        if initial_index(cp) is .Some(initial) { return WILDCARD + initial }
+    }
+    cp
+}
+
+priv fn unit_matches(wanted: u32, actual: u32) -> bool {
+    if wanted < WILDCARD { return wanted == actual }
+    let initial = wanted - WILDCARD
+    if is_syllable(actual) { return (actual - 0xac00) / 588 == initial }
+    actual == 0x1100 + initial || actual == INITIALS[initial.to_u64()]
+}
+
+/// A standalone modern initial (compatibility or conjoining L) matches any syllable with
+/// that initial. Everything else is literal and case-sensitive, syllables across all forms.
+pub fn SearchQuery.new(query: str) -> SearchQuery {
+    let units: Vec<u32> = []
+    let at: u64 = 0
+    while at < query.len() {
+        let unit = search_unit(query, at)
+        units.push(query_key(unit.key))
+        at = unit.end
+    }
+    SearchQuery { units: move units }
+}
+
+/// Earliest contiguous match, on whole syllable boundaries. An empty query returns None.
+// Retries from every unit, so long partial matches that keep failing (a repeated text against the
+// same repetition plus one different last unit) cost O(text units * query units). No length cap.
+pub fn SearchQuery.find(query: SearchQuery, text: str) -> Option<Match> {
+    if query.units.is_empty() || query.units.len() > text.len() { return .None }
+    let start: u64 = 0
+    while start < text.len() {
+        let first = search_unit(text, start)
+        if unit_matches(query.units[0], first.key) {
+            let end = first.end
+            let count: u64 = 1
+            while count < query.units.len() && end < text.len() {
+                let unit = search_unit(text, end)
+                if !unit_matches(query.units[count], unit.key) { break }
+                end = unit.end
+                count += 1
+            }
+            if count == query.units.len() { return .Some(Match { start: start, end: end }) }
+        }
+        start = first.end
+    }
+    .None
+}
+
+/// True when find returns a range; false for an empty query.
+pub fn SearchQuery.matches(query: SearchQuery, text: str) -> bool {
+    query.find(text) is .Some(_)
+}
+
+/// One-off search. Prepare a SearchQuery when checking many rows.
+pub fn find_match(text: str, query: str) -> Option<Match> {
+    SearchQuery.new(query).find(text)
+}

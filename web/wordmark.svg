@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 652 88" fill="#dc1f3a" role="img" aria-label="blood-hangul">
+  <g transform="translate(-11.5 -3) scale(1.465)"><path fill-rule="evenodd" d="M32 2C30 2 28 5 25.6 8.6 18.3 19 8 31 8 40a24 22 0 0 0 48 0C56 30.5 45.4 18.5 38.5 8.6 36 5 34.2 2 32 2ZM26 19h12v4H26zm-6 6h24v5H20zm1.6 17a10.4 10.4 0 1 1 20.8 0 10.4 10.4 0 0 1-20.8 0zm5.7 0a4.7 4.7 0 1 0 9.4 0 4.7 4.7 0 0 0-9.4 0Z"/></g>
+  <g fill-rule="evenodd">
+    <path transform="translate(86 0)" d="M0 1H24Q43 1 43 19V28Q43 39 34 42 44 45 44 57V68Q44 87 25 87H0ZM17 16V35H21Q26 35 26 29V22Q26 16 21 16ZM17 50V72H22Q27 72 27 66V56Q27 50 22 50Z"/>
+    <path transform="translate(135 0)" d="M0 1H17V71H36V87H0Z"/>
+    <path transform="translate(176 0)" d="M22 0Q44 0 44 22V66Q44 88 22 88 0 88 0 66V22Q0 0 22 0ZM22 15Q17 15 17 22V66Q17 73 22 73 27 73 27 66V22Q27 15 22 15Z"/>
+    <path transform="translate(225 0)" d="M22 0Q44 0 44 22V66Q44 88 22 88 0 88 0 66V22Q0 0 22 0ZM22 15Q17 15 17 22V66Q17 73 22 73 27 73 27 66V22Q27 15 22 15Z"/>
+    <path transform="translate(274 0)" d="M0 1H22Q44 1 44 22V66Q44 87 22 87H0ZM17 16V72H21Q27 72 27 65V23Q27 16 21 16Z"/>
+    <path transform="translate(323 0)" d="M0 37H28V51H0Z"/>
+    <path transform="translate(360 0)" d="M0 1H17V35H28V1H45V87H28V51H17V87H0Z"/>
+    <path transform="translate(410 0)" d="M0 87 11 1H39L50 87H32L30 71H19L17 87ZM20.5 56H29L25 17Z"/>
+    <path transform="translate(465 0)" d="M0 1H17L31 44 30 1H46V87H29L15 44 16 87H0Z"/>
+    <path transform="translate(516 0)" d="M23 0Q45 0 45 22V30H28V22Q28 15 23 15 17 15 17 22V66Q17 73 23 73 29 73 29 66V53H22V39H45V66Q45 88 23 88 0 88 0 66V22Q0 0 23 0Z"/>
+    <path transform="translate(566 0)" d="M0 1H17V66Q17 73 22.5 73 28 73 28 66V1H45V66Q45 88 22.5 88 0 88 0 66Z"/>
+    <path transform="translate(616 0)" d="M0 1H17V71H36V87H0Z"/>
+  </g>
+</svg>

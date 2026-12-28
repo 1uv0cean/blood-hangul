@@ -1,0 +1,152 @@
+namespace hangul
+
+// Expected values come from literal jamo / two-set tables and Unicode enumeration order,
+// not from the library's own tables or arithmetic.
+priv const L_JAMO: str = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+priv const V_JAMO: str = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+priv const T_JAMO: str = "ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
+
+priv fn oracle_scalars(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for cp: u32 in text.chars() { out.push(std.text.from_scalar(cp)) }
+    move out
+}
+
+priv fn oracle_join(a: str, b: str, c: str) -> str {
+    let out = std.text.Builder.from_str(a)
+    out.push_str(b)
+    out.push_str(c)
+    out.finish()
+}
+
+priv fn oracle_finals() -> Vec<str> {
+    let out: Vec<str> = [""]
+    for t in oracle_scalars(T_JAMO) { out.push(t.clone()) }
+    move out
+}
+
+priv fn oracle_at(chars: Vec<str>, wanted: str) -> u32 {
+    for i in 0u64..chars.len() { if chars[i] == wanted { return i.to_u32() } }
+    assert false
+    0
+}
+
+priv fn oracle_syllable(l: u32, v: u32, t: u32) -> str {
+    std.text.from_scalar(0xac00 + (l * 21 + v) * 28 + t)
+}
+
+@tag("exhaustive")
+test "all syllables match literal jamo and two set tables" {
+    let ls = oracle_scalars(L_JAMO)
+    let vs = oracle_scalars(V_JAMO)
+    let ts = oracle_finals()
+    let lk: Vec<str> = ["r", "R", "s", "e", "E", "f", "a", "q", "Q", "t", "T", "d", "w", "W", "c", "z", "x", "v", "g"]
+    let vk: Vec<str> = ["k", "o", "i", "O", "j", "p", "u", "P", "h", "hk", "ho", "hl", "y", "n", "nj", "np", "nl", "b", "m", "ml", "l"]
+    let tk: Vec<str> = ["", "r", "R", "rt", "s", "sw", "sg", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg", "a", "q", "qt", "t", "T", "d", "w", "c", "z", "x", "v", "g"]
+    assert ls.len() == 19 && vs.len() == 21 && ts.len() == 28
+    let cp: u32 = 0xac00
+    for l in 0u64..19u64 {
+        for v in 0u64..21u64 {
+            for t in 0u64..28u64 {
+                let text = std.text.from_scalar(cp)
+                let jamo = oracle_join(ls[l], vs[v], ts[t])
+                let keys = oracle_join(lk[l], vk[v], tk[t])
+                assert decompose(text, .Compatibility) == jamo
+                assert compose(jamo, .Compatibility) == text
+                assert to_keys(text) == keys
+                assert from_keys(keys) == text
+                assert initials(text) == ls[l]
+                // Modern conjoining L/V/T are consecutive code points in the same order.
+                let nfd = oracle_join(std.text.from_scalar(0x1100 + l.to_u32()), std.text.from_scalar(0x1161 + v.to_u32()),
+                    if t == 0 { "" } else { std.text.from_scalar(0x11a7 + t.to_u32()) })
+                assert decompose(text, .Conjoining) == nfd
+                assert compose(nfd, .Conjoining) == text
+                assert initials(nfd) == ls[l]
+                assert to_keys(nfd) == keys
+                let want = if t == 0 { Ending.Vowel } else if ts[t] == "ㄹ" { Ending.Rieul } else { Ending.Consonant }
+                assert ending(text) == want
+                assert has_batchim(text) == .Some(t != 0)
+                let closed = t != 0
+                assert particle(text, .Topic) == .Some(if closed { "은" } else { "는" })
+                assert particle(text, .Subject) == .Some(if closed { "이" } else { "가" })
+                assert particle(text, .Object) == .Some(if closed { "을" } else { "를" })
+                assert particle(text, .And) == .Some(if closed { "과" } else { "와" })
+                assert particle(text, .Direction) == .Some(if closed && ts[t] != "ㄹ" { "으로" } else { "로" })
+                cp += 1
+            }
+        }
+    }
+    assert cp == 0xd7a4
+}
+
+test "final consonant boundaries match literal compound table" {
+    let ls = oracle_scalars(L_JAMO)
+    let ts = oracle_finals()
+    let compounds: Vec<(str, str, str)> = [
+        ("ㄱ", "ㅅ", "ㄳ"), ("ㄴ", "ㅈ", "ㄵ"), ("ㄴ", "ㅎ", "ㄶ"), ("ㄹ", "ㄱ", "ㄺ"),
+        ("ㄹ", "ㅁ", "ㄻ"), ("ㄹ", "ㅂ", "ㄼ"), ("ㄹ", "ㅅ", "ㄽ"), ("ㄹ", "ㅌ", "ㄾ"),
+        ("ㄹ", "ㅍ", "ㄿ"), ("ㄹ", "ㅎ", "ㅀ"), ("ㅂ", "ㅅ", "ㅄ")
+    ]
+    let merged: u64 = 0
+    for t in 0u64..28u64 {
+        let closed = oracle_syllable(0, 0, t.to_u32())
+        for l in 0u64..19u64 {
+            // A following consonant + vowel always starts the next syllable.
+            let next = oracle_syllable(l.to_u32(), 0, 0)
+            let typed = oracle_join(oracle_join("ㄱㅏ", ts[t], ""), ls[l], "ㅏ")
+            assert compose(typed, .Compatibility) == oracle_join(closed, next, "")
+            assert from_keys(to_keys(typed)) == oracle_join(closed, next, "")
+
+            // Without a vowel it joins the final only when the pair is a compound.
+            let want = oracle_join(closed, ls[l], "")
+            if t == 0 && ls[l] != "ㄸ" && ls[l] != "ㅃ" && ls[l] != "ㅉ" {
+                want = oracle_syllable(0, 0, oracle_at(ts, ls[l]))
+            }
+            for c in compounds {
+                if c.0 == ts[t] && c.1 == ls[l] {
+                    want = oracle_syllable(0, 0, oracle_at(ts, c.2))
+                    merged += 1
+                }
+            }
+            assert compose(oracle_join("ㄱㅏ", ts[t], ls[l]), .Compatibility) == want
+        }
+    }
+    assert merged == 11
+}
+
+test "vowel boundaries match literal compound table" {
+    let vs = oracle_scalars(V_JAMO)
+    let compounds: Vec<(str, str, str)> = [
+        ("ㅗ", "ㅏ", "ㅘ"), ("ㅗ", "ㅐ", "ㅙ"), ("ㅗ", "ㅣ", "ㅚ"), ("ㅜ", "ㅓ", "ㅝ"),
+        ("ㅜ", "ㅔ", "ㅞ"), ("ㅜ", "ㅣ", "ㅟ"), ("ㅡ", "ㅣ", "ㅢ")
+    ]
+    let merged: u64 = 0
+    for a in 0u64..21u64 {
+        for b in 0u64..21u64 {
+            let want = oracle_join(oracle_syllable(0, a.to_u32(), 0), vs[b], "")
+            for c in compounds {
+                if c.0 == vs[a] && c.1 == vs[b] {
+                    want = oracle_syllable(0, oracle_at(vs, c.2), 0)
+                    merged += 1
+                }
+            }
+            assert compose(oracle_join("ㄱ", vs[a], vs[b]), .Compatibility) == want
+        }
+    }
+    assert merged == 7
+}
+
+test "scalars adjacent to supported ranges are left alone" {
+    for text in [
+        "\u{1113}\u{1161}", "\u{1100}\u{1160}", "\u{1100}\u{1176}", "가\u{11a7}", "가\u{11c3}",
+        "\u{3130}\u{314f}", "\u{3164}ㄱ", "\u{abff}\u{d7a4}"
+    ] {
+        assert compose(text, .Conjoining) == text
+    }
+    for text in ["\u{3130}", "\u{3164}", "\u{1160}", "\u{1176}", "\u{11a7}", "\u{11c3}", "\u{abff}", "\u{d7a4}"] {
+        assert ending(text) == .Unknown
+        assert initials(text) == text
+        assert to_keys(text) == text
+    }
+    assert compose("\u{1100}\u{1161}\u{11c3}", .Conjoining) == "가\u{11c3}"
+}

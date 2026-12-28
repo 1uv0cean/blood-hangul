@@ -1,0 +1,20 @@
+/// Opt-in query rewrite for IMEs that merge two typed initials into one compound consonant.
+namespace hangul
+
+/// Expands the 11 compatibility compound finals (ㄳ → ㄱㅅ, ㅄ → ㅂㅅ); all other scalars,
+/// including tense consonants and syllables, are kept. A literal ㄳ in the text then no longer matches.
+pub fn expand_initial_clusters(query: str) -> str {
+    let out = std.text.Builder.new()
+    for cp: u32 in query.chars() {
+        match cp {
+            0x3133 => out.push_str("ㄱㅅ"), 0x3135 => out.push_str("ㄴㅈ"),
+            0x3136 => out.push_str("ㄴㅎ"), 0x313a => out.push_str("ㄹㄱ"),
+            0x313b => out.push_str("ㄹㅁ"), 0x313c => out.push_str("ㄹㅂ"),
+            0x313d => out.push_str("ㄹㅅ"), 0x313e => out.push_str("ㄹㅌ"),
+            0x313f => out.push_str("ㄹㅍ"), 0x3140 => out.push_str("ㄹㅎ"),
+            0x3144 => out.push_str("ㅂㅅ"),
+            _ => { let _ = out.push_scalar(cp) }
+        }
+    }
+    out.finish()
+}

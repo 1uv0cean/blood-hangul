@@ -1,82 +1,108 @@
-# blood-hangul 0.1.1 사용 안내
+[![blood-hangul · 브라우저에서 체험하기](banner.png)](https://1uv0cean.github.io/blood-hangul/)
 
-Blood 0.0.25용 순수 Blood 라이브러리입니다. 패키지 이름은 `hangul`이며 외부 의존성과 호스트 권한이 없습니다. [MIT 라이선스](../LICENSE)를 적용합니다.
+# blood-hangul 0.2.0 한국어 사용법
 
-## 언제 쓰면 좋을까요?
+[브라우저에서 체험하기](https://1uv0cean.github.io/blood-hangul/) · [전체 API](API.md) · [성능 측정](../bench/README.md) · [변경 내역](../CHANGELOG.md) · [English](../README.md)
 
-- **목록 검색**에서 사용자가 `ㅎㄱ`만 입력해도 `한글 교실`과 `한국어 사전`을 모두 찾을 수 있습니다. 완성형과 유니코드 자모로 나뉜 한글에 같은 규칙을 적용합니다.
-- **안내 문구**에 지역명을 넣을 때 `서울로`와 `부산으로`를 구분합니다. 숫자나 영문처럼 발음을 판단하기 어렵다면 `None`을 반환합니다.
-- **검색창**에서 `dkssud`를 입력했을 때 `안녕`을 제안할 수 있습니다. 실제 영문까지 바뀔 수 있어 사용자가 선택하는 보정 기능에 적합합니다.
+Blood로 한국어 검색창을 만들 때 초성과 완성형을 섞어 검색하고, 일치한 **원문**을 그대로 강조할 수 있습니다. 조사 선택, 한글 조합과 분리, 두벌식 키 변환도 지원합니다. 앱에 넣는 `hangul` 패키지는 외부 의존성이나 호스트 권한이 필요 없고, 호출할 때 네트워크를 사용하지 않습니다.
 
-## 내 앱에 설치하기
+## 1. 앱에 추가하기
 
-Blood 0.0.25를 설치한 뒤 앱 폴더에서 실행하세요.
+Blood 0.0.25 프로젝트 폴더에서 아래 명령을 실행하세요. 프로젝트가 없으면 먼저 `blood new my_app`과 `cd my_app`을 실행하면 됩니다. [운영체제별 도구 설치](../CONTRIBUTING.md#toolchain)도 참고하세요.
 
 ```sh
-blood pkg add github:1uv0cean/blood-hangul@v0.1.1 --name hangul
+blood pkg add github:1uv0cean/blood-hangul@v0.2.0 --name hangul
 ```
 
-이제 `hangul.initials("대한민국")`으로 `ㄷㅎㅁㄱ`을 얻을 수 있습니다. 앱에서 같은 버전을 계속 쓰려면 생성된 `package.lock`도 함께 커밋하세요.
+생성된 `package.lock`을 앱과 함께 커밋하면 같은 버전을 다시 설치할 수 있습니다.
 
-## 초성으로 목록 검색하기
+## 2. 검색창 만들기
 
-Blood로 만든 `my_app`의 `main.blood`에 다음 예제를 넣고 `blood run`을 실행하세요. `ㅎㄱ`에 일치하는 `한글 교실`과 `한국어 사전`이 원래 순서대로 출력됩니다.
+| 입력 | 일치하는 문서 | 이유 |
+| --- | --- | --- |
+| `ㅎㄱ` | **한글** 교실, **한국**어 사전, **환경** 보고서 | 두 자리 모두 초성으로 찾습니다. |
+| `한ㄱ` | **한글** 교실, **한국**어 사전 | 첫 글자는 한, 두 번째는 초성이 ㄱ인 글자입니다. |
+| `한글` | **한글** 교실 | 두 음절이 모두 일치해야 합니다. |
+
+`my_app/main.blood`를 아래 내용으로 바꾸고 앱 폴더에서 `blood run`을 실행하세요. 결과는 `한글`과 `한국`입니다.
 
 ```blood
 namespace my_app
 
 pub fn main() {
-    let titles: Vec<str> = ["한글 교실", "서울역", "한국어 사전"]
-    let index = hangul.InitialIndex.new(titles)
-    let matches = index.find_all("ㅎㄱ")
-    assert matches == [0u64, 2u64]
-    assert index.count("ㅅㅇ") == 1
+    let query = hangul.SearchQuery.new("한ㄱ")
+    let titles: Vec<str> = ["한글 교실", "한국어 사전", "환경 보고서"]
+    for title in titles {
+        if query.find(title) is .Some(hit) {
+            let _ = dbg(title[hit.start..hit.end].clone())
+        }
+    }
+    assert hangul.find_match("한국어", "한글") == .None
     assert hangul.with_particle("서울", .Direction) == .Some("서울로")
     assert hangul.with_particle("부산", .Direction) == .Some("부산으로")
     assert hangul.from_keys("dkssud") == "안녕"
-    for i in matches { let _ = dbg(titles[i].clone()) }
 }
 ```
 
-한 문장은 `hangul.contains_initials("한글", "ㅎㄱ")`로 바로 검색할 수 있습니다. 같은 목록을 반복 검색할 때는 `InitialIndex.new`로 항목별 초성을 미리 만들어 두세요.
+### 일치한 글자 강조하기
 
-- `find_all`은 일치하는 항목의 번호를 0부터 시작하는 원래 순서로 반환합니다. 중복 항목은 따로 남습니다. 개수만 필요하면 `count`를 사용하세요.
-- 인덱스는 생성 당시의 초성 문자열을 보관합니다. 매번 모든 항목을 비교하므로 목록이 커지면 검색 시간도 늘어납니다. 원본을 추가·삭제·수정하거나 정렬했다면 인덱스도 다시 만드세요.
-- 검색어도 초성으로 바꾸므로 `한글`을 검색하면 `한국`도 일치합니다. 글자 그대로 검색하려면 문자열의 `contains`를 사용하세요.
+한 문장을 한 번 찾을 때는 `hangul.find_match(text, query)`를 쓰세요. 같은 검색어로 여러 문장을 확인할 때는 `SearchQuery.new`로 검색어를 한 번 준비하면 됩니다. `matches`는 일치 여부를, `find`는 처음 일치하는 구간을 반환합니다.
 
-## 저장소 예제 실행하기
+- `start`는 시작 위치, `end`는 일치한 구간 바로 뒤의 위치입니다. 둘 다 원문 기준 **UTF-8 바이트** 단위입니다. `😀한글`에서 `한ㄱ`의 범위는 `[4, 10)`입니다.
+- `한`, `한`(초성·중성·종성), `한`(음절·종성)을 같은 음절로 찾습니다. 강조한 부분을 잘라 내면 사용자가 입력했던 형태가 보존됩니다.
+- 단독 현대 초성 19개와 결합 초성만 초성으로 취급합니다. 겹받침 `ㄳ`은 한 글자입니다. `하`는 `한`과 다릅니다. 영문 대소문자를 구분하고 공백이나 이모지를 건너뛰지 않습니다.
+- 빈 검색어는 강조할 부분이 없어 `None`입니다. 빈 검색창에서 전체 목록을 보여 주려면 앱에서 별도로 처리하세요.
 
-루트에서 `./scripts/install-blood.ps1`을 실행하면 공식 Windows x86_64 ZIP을 내려받아 SHA-256을 확인한 뒤 `.cache/blood/0.0.25`에 풉니다. 전역 PATH와 사용자 설정은 바꾸지 않습니다.
+### 입력기가 두 초성을 합쳤을 때
 
-```powershell
-./scripts/install-blood.ps1
-$blood = (Get-ChildItem .cache/blood/0.0.25 -Recurse -Filter blood.exe | Select-Object -First 1).FullName
-$env:BLOOD_TOOLCHAIN = 'local'
-# Clang 또는 SDK가 없을 때만 다음 두 줄의 주석을 해제하세요. MSVC CRT는 미리 설치돼 있어야 합니다.
-# ./scripts/install-native-tools.ps1
-# . ./scripts/use-local-native-tools.ps1
-Push-Location examples
-& $blood --db ../.cache/example-compiler run hangul_example.main
-Pop-Location
-```
-
-[저장소의 예제 앱](../examples/main.blood)은 [로컬 의존성](../examples/package.blood)으로 이 라이브러리를 참조합니다. 루트·examples·bench가 [워크스페이스](../workspace.blood)에 등록돼 있어 바로 실행할 수 있습니다. 다른 앱에서는 위의 GitHub 설치 명령을 사용하세요.
-
-Clang/SDK가 없으면 `./scripts/install-native-tools.ps1`으로 고정 버전 지원 도구를 `.cache`에 다운로드·해시 검증·압축 해제할 수 있습니다. 설치 프로그램은 실행하지 않고 기존 MSVC CRT 라이브러리는 읽어서 사용합니다. `. ./scripts/use-local-native-tools.ps1`은 현재 PowerShell 프로세스의 환경변수만 설정합니다. Blood는 일반 캐시를 프로젝트 내부로 지정하면 거절하므로 `--db`로 프로젝트 저장소만 로컬화하며 일부 자동 생성 캐시는 `%LOCALAPPDATA%/blood/cache`를 사용합니다. 다른 프로젝트의 소스나 전역 설정을 수정하지 않습니다.
+두벌식 입력기가 `ㄱㅅ`을 `ㄳ`으로 합치면 원래 검색은 `ㄳ` 한 글자를 찾습니다. 사용자가 초성 검색을 원할 때만 아래처럼 펼치세요. 체험판도 검색어를 그대로 두고 이 선택지를 보여 줍니다.
 
 ```blood
-hangul.decompose("한", .Compatibility) // ㅎㅏㄴ
-hangul.compose("ㅎㅏㄴ", .Compatibility) // 한
-hangul.decompose("값 괜 쌍", .Compatibility) // ㄱㅏㅄ ㄱㅙㄴ ㅆㅏㅇ
-hangul.initials("대한민국") // ㄷㅎㅁㄱ
-hangul.contains_initials("대한민국", "ㅎㅁ") // true
-hangul.with_particle("길", .Direction) // Some("길로")
-hangul.with_particle("닭", .Direction) // Some("닭으로")
-hangul.from_keys("dkssud") // 안녕
-hangul.to_keys("안녕") // dkssud
+let expanded = hangul.expand_initial_clusters("ㄳ")
+assert expanded == "ㄱㅅ"
+assert hangul.SearchQuery.new(expanded).matches("감사")
+assert hangul.expand_initial_clusters("값 ㄲ ㅄ") == "값 ㄲ ㅂㅅ"
 ```
 
-## 자모와 모호성
+이 함수는 호환 자모 겹받침 11종만 분리합니다. `ㄱㅏㅄ`도 `ㄱㅏㅂㅅ`으로 바뀌며, 변환된 검색어로는 원문 속 `ㄳ` 한 글자가 일치하지 않습니다.
+
+### 기존 초성 검색과 함께 쓰기
+
+`contains_initials("한국", "한글")`은 양쪽을 모두 `ㅎㄱ`으로 바꾸므로 참입니다. v0.1.1과 동작이 같습니다. `한글`과 `한국`을 구별하려면 `find_match`를 사용하세요.
+
+같은 목록에 여러 초성 검색어가 들어오면 `InitialIndex`로 각 항목의 초성을 한 번만 구할 수 있습니다. `find_all`은 원래 순서대로 0부터 시작하는 행 번호를 반환하고, 중복된 행도 그대로 남깁니다. 개수만 필요하면 `count`를 쓰세요.
+
+```blood
+let rows: Vec<str> = ["한국어", "서울역", "한글", "한글"]
+let index = hangul.InitialIndex.new(rows)
+assert index.find_all("ㅎㄱ") == [0u64, 2u64, 3u64]
+assert index.count("서울") == 1
+assert index.count("") == 4
+```
+
+인덱스는 생성 당시의 목록을 기억합니다. 원본을 추가·삭제·수정하거나 순서를 바꾸면 인덱스를 다시 만드세요. 한 번만 검색할 때는 생성 비용도 고려하세요. [벤치마크](../bench/README.md)는 이 비용을 따로 측정합니다.
+
+## 3. 조사와 두벌식 변환
+
+| 호출 | 결과 |
+| --- | --- |
+| `hangul.with_particle("서울", .Direction)` | `Some("서울로")` |
+| `hangul.with_particle("부산", .Direction)` | `Some("부산으로")` |
+| `hangul.particle("사과", .Object)` | `Some("를")` |
+| `hangul.particle("2026", .Subject)` | `None` |
+| `hangul.from_keys("dkssud")` | `안녕` |
+| `hangul.to_keys("한글")` | `gksrmf` |
+| `hangul.initials("대한민국")` | `ㄷㅎㅁㄱ` |
+
+`from_keys`는 영어 단어도 두벌식 한글로 바꿉니다. 입력값을 덮어쓰기 전에 변환 결과를 제안하고 사용자가 선택하게 하세요.
+
+## 4. 자모 조합과 분리
+
+```blood
+assert hangul.decompose("값", .Compatibility) == "ㄱㅏㅄ"
+assert hangul.compose("ㄱㅏㅂㅅㅏ", .Compatibility) == "갑사"
+assert hangul.compose("한", .Conjoining) == "한"
+```
 
 현대 완성형 U+AC00–U+D7A3만 분해합니다. 호환 자모 `.Compatibility`는 사람이 읽기 좋은 ㄱ·ㅏ·ㄳ 등을 쓰고, 결합 자모 `.Conjoining`는 초성 U+1100–U+1112, 중성 U+1161–U+1175, 종성 U+11A8–U+11C2를 씁니다. 한은 결합 자모로 U+1112 U+1161 U+11AB입니다. 두 모드는 섞어서 해석하지 않습니다.
 
@@ -86,31 +112,21 @@ hangul.to_keys("안녕") // dkssud
 
 ## 검색·조사·키 변환 정책
 
-- 완성형과 유니코드 결합 자모로 분리된 현대 한글은 음절마다 같은 초성을 냅니다. 따로 떨어진 중성·종성은 보존합니다. 검색은 양쪽 문자열을 초성으로 바꾼 뒤 **연속된 글자**를 찾습니다. `ㅎㅁ`은 `대한민국`에서 찾을 수 있고, `대한 민국`에서는 공백 때문에 일치하지 않습니다. 빈 검색어는 true입니다.
+- 완성형과 유니코드 결합 자모로 분리된 현대 한글은 음절마다 같은 초성을 냅니다. 따로 떨어진 중성·종성은 보존합니다. 기존 `contains_initials`와 `InitialIndex`는 양쪽 문자열을 초성으로 바꾼 뒤 **연속된 글자**를 찾습니다. `ㅎㅁ`은 `대한민국`에서 찾을 수 있고, `대한 민국`에서는 공백 때문에 일치하지 않습니다. 이 두 API에서 빈 검색어는 모든 항목과 일치합니다.
 - 받침 및 조사는 마지막 문자 하나만 봅니다. 공백·문장부호를 건너뛰지 않습니다. 한글 음절·호환 자모·결합 중성/종성을 인식하며, 빈 값·영문·숫자·이모지·결합 초성만 있는 경우는 Unknown/None입니다. 호출자가 원하는 대체 조사를 명시할 수 있습니다.
 - `Particle.Topic / Subject / Object / And / Direction`은 각각 은/는, 이/가, 을/를, 과/와, 으로/로입니다. ㄹ 단일 받침만 로를 선택하며 ㄺ 등은 으로입니다. `particle`은 조사만, `with_particle`은 원문에 조사를 붙여 반환합니다.
 - `from_keys`는 ASCII 영문 연속 구간을 모두 변환합니다. 영어 의도를 추측하지 않습니다. 기존 한글·자모·숫자·공백·이모지는 경계로 남습니다. 대문자 R E Q T W O P만 Shift에 따른 별도 자모이고 나머지 대문자는 소문자와 같습니다.
-- `to_keys`는 현대 한글과 자모를 정규 두벌식 키로 바꾸고 나머지는 남깁니다. 영문이 섞인 임의 문자열의 양방향 무손실은 보장하지 않습니다(`A→ㅁ`). 세벌식, 커서·백스페이스, 실제 입력기 상태는 지원하지 않습니다.
+- `to_keys`는 현대 한글과 자모를 정규 두벌식 키로 바꾸고 나머지는 남깁니다. 영문이 섞인 임의 문자열의 양방향 무손실은 보장하지 않습니다(`A→ㅁ`). 단독 겹모음과 겹받침도 키 입력으로 바꿨다가 되돌리면 각각 `ㅘ → ㅗㅏ`, `ㄳ → ㄱㅅ`이 됩니다. 세벌식, 커서·백스페이스, 실제 입력기 상태는 지원하지 않습니다.
 - 빈 변환 결과는 빈 문자열이고, 이모지·혼합문자는 명시된 변환 범위 밖에서 보존됩니다. 유효한 UTF-8 `str`만 받으며 손상된 원시 바이트 입력 API는 없습니다.
 
-## 검증과 벤치마크
+## 성능 측정
 
-프로젝트 루트에서 `blood test --engine native`로 전체 테스트를 실행합니다. 현대 한글 11,172개 음절과 혼합 문자열의 왕복 변환, 조사의 ㄹ 예외와 빈 값, 중복 항목 및 인덱스 검색 결과를 확인합니다.
+10,000개 항목에서 `ㅎㄱ`과 `ㅅㅇ`을 번갈아 찾았습니다. 인덱스가 있을 때 일치하는 **모든 행 번호**를 얻는 데 걸린 시간은 검색 한 번당 201.48µs에서 1.55µs로 줄었습니다. 인덱스를 만들고 처음 일치 건수를 구하는 데는 1.52ms에서 2.08ms로 더 오래 걸렸습니다. 누적 힙 할당량도 628,512바이트에서 1,497,384바이트로 늘었습니다.
 
-같은 PC에서 입력과 실행 순서를 맞춰 v0.1.0과 v0.1.1을 각각 네 번 측정했습니다. 아래 시간은 각 실행에서 얻은 중앙값 네 개의 중앙값입니다.
+`한ㄱ`처럼 완성형을 함께 찾는 검색은 `SearchQuery`로 준비하세요. 준비한 뒤 1만 행을 모두 검사하는 데 1.26ms가 걸렸고 그동안 추가 할당은 관측되지 않았습니다. Windows 노트북 한 대에서 네이티브 빌드로 측정한 값입니다. [측정 조건과 느려진 항목](../bench/README.md) · [전체 결과](../bench/results/v0.2.0.csv)
 
-| 1,000개 항목 검색 | v0.1.0 | v0.1.1 |
-| --- | ---: | ---: |
-| 항목마다 초성 검색 후 개수 확인 | 113.72µs | 85.32µs |
-| 초성을 직접 저장한 뒤 개수 확인 | 8.07µs | 7.84µs |
-| 인덱스 생성과 첫 검색 | — | 84.04µs |
-| 기존 인덱스로 개수 확인 | — | 6.16µs |
-| 기존 인덱스로 일치한 행 번호 반환 | — | 6.05µs |
+## 검증과 기여
 
-초성을 직접 저장해 두던 앱은 새 인덱스를 사용하면 행 번호와 중복 항목 처리를 라이브러리에 맡길 수 있습니다. 인덱스를 보관하는 메모리는 별도로 필요합니다.
+[독립 대조 테스트](../src/oracle_tests.blood)는 현대 한글 11,172개 음절을 자모표와 자판표에 대조하고 받침, 조사 5쌍, 조합 경계를 확인합니다. [예제 앱](../examples/main.blood)은 공개 API로만 동작합니다. 브라우저 체험판은 같은 패키지를 WebAssembly로 빌드해 사용합니다. 입력한 글을 서버로 전송하지 않습니다. 체험판은 직접 입력할 때 120자, 검색 대상은 빈 줄을 빼고 30줄에 줄당 120자까지 처리합니다. 변환 결과를 다시 입력으로 쓸 때는 최대 600자까지 유지합니다. 이 제한은 Blood 라이브러리의 입력 길이와 무관합니다.
 
-항목마다 `contains_initials`를 부르는 방식은 네 번 모두 빨라졌습니다. 검색어만 한 번 초성으로 변환하고 항목별 초성은 그때마다 구하는 방식은 중앙값이 67.71µs에서 76.13µs로 늘었습니다. 분해형 한글 4,096자 검색에서는 할당 횟수가 10회에서 1회로 줄었지만 누적 할당량은 32,848바이트에서 33,800바이트로 늘었습니다.
-
-64자 입력에서 방향 조사만 고르는 시간은 289.4ns에서 7.8ns로 줄었습니다. `with_particle`은 원문을 복사해 붙이는 시간도 듭니다. 실제 앱의 응답 시간은 입력과 환경에 따라 달라집니다.
-
-[측정 결과와 재현 방법](../bench/README.md) · [항목별 원본 요약 CSV](../bench/results/v0.1.1.csv) · [첫 버전 도구 검증 기록](VERIFICATION.ko.md)
+[개발 환경과 테스트](../CONTRIBUTING.md) · [첫 버전 검증 기록](VERIFICATION.ko.md) · [MIT 라이선스](../LICENSE)

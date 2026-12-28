@@ -1,0 +1,41 @@
+// Compile the same package as the native examples. Only the bridge exports a C ABI.
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
+const cache = join(root, '.cache');
+const output = join(cache, 'web');
+mkdirSync(output, { recursive: true });
+if (realpathSync(cache) !== cache || realpathSync(output) !== output) {
+  throw new Error('Expected a local build directory under the checkout.');
+}
+
+// Use an isolated workspace so installing the library never requires the browser bridge.
+const stage = mkdtempSync(join(cache, 'wasm-build-'));
+try {
+  for (const [from, to] of [
+    ['package.blood', 'hangul/package.blood'],
+    ['src', 'hangul/src'],
+    ['web/bridge', 'bridge'],
+  ]) {
+    cpSync(join(root, from), join(stage, to), { recursive: true });
+  }
+  writeFileSync(join(stage, 'workspace.blood'),
+    'Workspace { members: ["hangul", "bridge"], toolchain: "0.0.25" }\n');
+  const run = spawnSync(process.env.BLOOD || 'blood', [
+    '--db', join(cache, 'bridge-db'),
+    'build', 'hangul_web', '--release', '--emit', 'cdylib',
+    '--target', 'wasm32-unknown-unknown', '-o', join(stage, 'hangul.wasm'),
+  ], { cwd: stage, stdio: 'inherit' });
+  if (run.error) throw run.error;
+  if (run.status !== 0) throw new Error('Blood failed to build the WebAssembly module.');
+  cpSync(join(stage, 'hangul.wasm'), join(output, 'hangul.wasm'));
+  for (const name of ['index.html', 'mark.svg', 'wordmark.svg', 'assembly.svg', 'share.png', 'style.css', 'app.mjs', 'engine.mjs']) {
+    cpSync(join(root, 'web', name), join(output, name));
+  }
+} finally {
+  // Only remove the fresh directory owned by this build.
+  if (dirname(stage) === cache && realpathSync(stage) === stage) rmSync(stage, { recursive: true });
+}

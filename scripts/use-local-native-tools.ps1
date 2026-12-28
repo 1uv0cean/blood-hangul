@@ -22,5 +22,7 @@ foreach ($hangulLib in @((Join-Path $hangulSdk 'um/x64/kernel32.Lib'), (Join-Pat
 }
 $env:BLOOD_TOOLCHAIN = 'local'
 $env:BLOOD_CC = $hangulClang
+$hangulWasmLd = Join-Path $hangulRoot '.cache/llvm/21.1.8/bin/wasm-ld.exe'
+if (Test-Path -LiteralPath $hangulWasmLd) { $env:BLOOD_WASM_LD = $hangulWasmLd }
 $env:LIB = (Join-Path $hangulSdk 'um/x64') + ';' + (Join-Path $hangulSdk 'ucrt/x64') + ';' + $hangulCrt
 Write-Output 'Configured local Clang and SDK with existing MSVC libraries for this process.'

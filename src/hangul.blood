@@ -94,6 +94,12 @@ priv fn has_medial_at(chars: Vec<u32>, at: u64) -> bool {
 
 priv fn compose_compat(chars: Vec<u32>) -> str {
     let out = std.text.Builder.new()
+    compose_compat_into(chars, mut out)
+    out.finish()
+}
+
+// Appends to the caller's builder so keyboard runs need no temporary string.
+priv fn compose_compat_into(chars: Vec<u32>, mut out: std.text.Builder) {
     let i: u64 = 0
     while i < chars.len() {
         let cp = chars[i]
@@ -124,7 +130,6 @@ priv fn compose_compat(chars: Vec<u32>) -> str {
         let _ = out.push_scalar(cp)
         i += 1
     }
-    out.finish()
 }
 
 priv fn compose_conjoining(chars: Vec<u32>) -> str {

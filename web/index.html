@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>blood-hangul 체험: Blood로 다루는 한글</title>
+  <meta name="description" content="Blood 라이브러리 blood-hangul의 초성 검색, 조사, 두벌식, 자모 변환을 브라우저에서 직접 실행해 보세요. 입력은 전송되지 않습니다.">
+  <meta name="theme-color" content="#0b0b0b">
+  <meta name="referrer" content="no-referrer">
+  <meta property="og:url" content="https://1uv0cean.github.io/blood-hangul/">
+  <meta property="og:title" content="blood-hangul: Blood로 다루는 한글">
+  <meta property="og:description" content="초성 검색, 조사, 두벌식, 자모 변환. 설치 전에 브라우저에서 바로 실행해 보세요.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://1uv0cean.github.io/blood-hangul/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="blood-hangul · ㅎ, ㅏ, ㄴ이 한 글자로 합쳐지는 도안">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://1uv0cean.github.io/blood-hangul/">
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs" onerror="document.getElementById('boot-error').hidden=false"></script>
+</head>
+<body>
+<header class="nav wrap">
+  <a class="release" href="https://github.com/1uv0cean/blood-hangul/releases/tag/v0.2.0">
+    <svg aria-hidden="true" viewBox="0 0 40 16"><path d="M0 8h11l3-5 4 12 4-14 3 10 2-3h13"/></svg>
+    <span>v0.2.0</span><span class="build">Blood 0.0.25</span>
+  </a>
+  <nav aria-label="문서와 언어" data-i18n-label="navLabel">
+    <a id="guide-link" href="https://github.com/1uv0cean/blood-hangul/blob/main/docs/USAGE.ko.md" data-i18n="guide">한국어 가이드</a>
+    <a class="ext" href="https://github.com/1uv0cean/blood-hangul">GitHub<svg aria-hidden="true" viewBox="0 0 12 12"><path d="M3 9l6-6M4 3h5v5"/></svg></a>
+    <button type="button" id="lang" class="quiet" lang="en">EN</button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <noscript>
+    <p class="notice">이 체험 페이지는 JavaScript와 WebAssembly가 필요합니다. 라이브러리 사용법은 아래 문서에서 볼 수 있습니다.<br>
+    <span lang="en">This playground needs JavaScript and WebAssembly. The documentation links below work without them.</span></p>
+  </noscript>
+  <p class="notice" id="boot-error" hidden>화면 스크립트를 불러오지 못했습니다. 연결을 확인한 뒤 <a href="./">다시 불러오세요</a>. <span lang="en">Could not load the page script. Check your connection and <a href="./?lang=en">reload</a>.</span></p>
+
+  <section class="intro">
+    <div>
+      <h1><img src="./wordmark.svg" alt="blood-hangul" width="652" height="88"></h1>
+      <p data-i18n="title">순수 Blood로 만든 한글 처리 라이브러리</p>
+    </div>
+    <img class="assembly" src="./assembly.svg" alt="" width="360" height="142">
+  </section>
+
+  <div class="notice" id="engine-error" role="alert" hidden>
+    <span data-i18n="engineError">Blood 엔진을 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.</span>
+    <button type="button" class="solid" id="retry" data-i18n="retry">다시 시도</button>
+  </div>
+
+  <div class="tools">
+    <div class="tabs" role="tablist" aria-label="기능" data-i18n-label="tabsLabel">
+      <button type="button" role="tab" id="tab-search" aria-controls="panel-search" aria-selected="true"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg><span data-i18n="tabSearch">검색</span></button>
+      <button type="button" role="tab" id="tab-particle" aria-controls="panel-particle" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h8v6h-8zm3.7 9.5v4h10M14 4v11m0-6h3m2-5v5m-2-2.5h5"/></svg><span data-i18n="tabParticle">조사</span></button>
+      <button type="button" role="tab" id="tab-keys" aria-controls="panel-keys" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M8 15h8"/></svg><span data-i18n="tabKeys">두벌식</span></button>
+      <button type="button" role="tab" id="tab-jamo" aria-controls="panel-jamo" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4m-4 12v4h4m12-4v4h-4m4-12V4h-4M8 8h7v4H8zm0 7h8"/></svg><span data-i18n="tabJamo">자모</span></button>
+    </div>
+    <p class="privacy">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>
+      <span data-i18n="lead">입력한 글은 이 브라우저에서만 처리됩니다.</span>
+    </p>
+  </div>
+
+  <div class="bench">
+    <div class="play">
+      <section role="tabpanel" id="panel-search" aria-labelledby="tab-search">
+        <label for="q" data-i18n="searchLabel">검색어</label>
+        <div class="query-box"><input type="search" id="q" class="big" value="ㅎㄱ" autocomplete="off" spellcheck="false" aria-describedby="q-help"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></div>
+        <p class="help" id="q-help" data-i18n="searchHelp">초성과 완성된 글자를 섞어 검색할 수 있습니다. 최대 120자.</p>
+        <div class="chips" data-for="q">
+          <span data-i18n="examples">예제</span>
+          <button type="button" data-value="ㅎㄱ">ㅎㄱ</button>
+          <button type="button" data-value="한ㄱ">한ㄱ</button>
+          <button type="button" data-value="한글">한글</button>
+          <button type="button" data-value="ㄳ">ㄳ</button>
+          <button type="button" data-value="😀ㅅㅇ">😀ㅅㅇ</button>
+        </div>
+        <button class="expand" type="button" id="expand-clusters" hidden></button>
+        <p class="limit" id="rows-limit" role="status" hidden></p>
+        <div class="result-head">
+          <p id="count" role="status"></p>
+          <button type="button" class="quiet" data-copy="search"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copyResult">결과 복사</span></button>
+        </div>
+        <ul id="hits" class="hits"></ul>
+        <details>
+          <summary data-i18n="editRows">검색 대상 편집</summary>
+          <label for="rows" data-i18n="rowsLabel">한 줄에 한 항목. 최대 30줄, 줄마다 120자까지 검색합니다.</label>
+          <textarea id="rows" rows="6" spellcheck="false"></textarea>
+          <button type="button" class="quiet" id="reset-rows" data-i18n="resetRows">예제 목록으로 되돌리기</button>
+        </details>
+      </section>
+
+      <section role="tabpanel" id="panel-particle" aria-labelledby="tab-particle" hidden>
+        <label for="word" data-i18n="wordLabel">조사를 붙일 단어</label>
+        <input id="word" class="big" value="서울" autocomplete="off" spellcheck="false" aria-describedby="word-help">
+        <p class="help" id="word-help" data-i18n="wordHelp">마지막 글자의 받침으로 조사를 고릅니다. 최대 120자.</p>
+        <div class="chips" data-for="word">
+          <span data-i18n="examples">예제</span>
+          <button type="button" data-value="서울">서울</button>
+          <button type="button" data-value="부산">부산</button>
+          <button type="button" data-value="제주">제주</button>
+          <button type="button" data-value="2026">2026</button>
+        </div>
+        <div class="result-head">
+          <p id="particle-status" role="status"></p>
+          <button type="button" class="quiet" data-copy="particle"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copyResult">결과 복사</span></button>
+        </div>
+        <dl id="particles" class="particles"></dl>
+      </section>
+
+      <section role="tabpanel" id="panel-keys" aria-labelledby="tab-keys" hidden>
+        <div class="seg" role="group" aria-label="변환 방향" data-i18n-label="direction" id="key-dir">
+          <button type="button" data-value="from" aria-pressed="true" data-i18n="fromKeys">영문 키 → 한글</button>
+          <button type="button" data-value="to" aria-pressed="false" data-i18n="toKeys">한글 → 영문 키</button>
+        </div>
+        <label for="keys" data-i18n="keysLabel">입력</label>
+        <input id="keys" class="big" value="dkssud" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="keys-help">
+        <p class="help" id="keys-help" data-i18n="keysHelp">실제 영어도 모두 한글로 바뀝니다. 앱에서는 자동 교정보다 제안으로 쓰세요. 최대 120자.</p>
+        <div class="chips" id="key-examples">
+          <span data-i18n="examples">예제</span>
+          <button type="button" data-value="dkssud" data-mode="from">dkssud</button>
+          <button type="button" data-value="안녕" data-mode="to">안녕</button>
+          <button type="button" data-value="gksrmf" data-mode="from">gksrmf</button>
+          <button type="button" data-value="hello" data-mode="from">hello</button>
+        </div>
+        <div class="result-head">
+          <p data-i18n="result">결과</p>
+          <button type="button" class="quiet" data-copy="keys"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copyResult">결과 복사</span></button>
+        </div>
+        <output id="keys-out" class="output" for="keys"></output>
+      </section>
+
+      <section role="tabpanel" id="panel-jamo" aria-labelledby="tab-jamo" hidden>
+        <div class="segs">
+          <div class="seg" role="group" aria-label="작업" data-i18n-label="operation" id="jamo-op">
+            <button type="button" data-value="decompose" aria-pressed="true" data-i18n="decompose">분해</button>
+            <button type="button" data-value="compose" aria-pressed="false" data-i18n="compose">조립</button>
+            <button type="button" data-value="initials" aria-pressed="false" data-i18n="initials">초성</button>
+          </div>
+          <div class="seg" role="group" aria-label="자모 형식" data-i18n-label="style" id="jamo-style">
+            <button type="button" data-value="compatibility" aria-pressed="true" data-i18n="compatibility">호환형</button>
+            <button type="button" data-value="conjoining" aria-pressed="false" data-i18n="conjoining">결합형</button>
+          </div>
+        </div>
+        <label for="jamo" data-i18n="keysLabel">입력</label>
+        <input id="jamo" class="big" value="한글" autocomplete="off" spellcheck="false" aria-describedby="jamo-help">
+        <p class="help" id="jamo-help" data-i18n="jamoHelp">호환형은 ㄱ, ㅏ처럼 읽기 좋은 낱자이고, 결합형은 음절 안의 역할을 유지합니다. 최대 120자.</p>
+        <div class="chips" id="jamo-examples">
+          <span data-i18n="examples">예제</span>
+          <button type="button" data-value="값 괜 쌍" data-mode="decompose">값 괜 쌍</button>
+          <button type="button" data-value="ㄱㅏㅂㅅㅏ" data-mode="compose">ㄱㅏㅂㅅㅏ</button>
+          <button type="button" data-value="대한민국" data-mode="initials">대한민국</button>
+        </div>
+        <div class="result-head">
+          <p data-i18n="result">결과</p>
+          <button type="button" class="quiet" data-copy="jamo"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copyResult">결과 복사</span></button>
+        </div>
+        <output id="jamo-out" class="output" for="jamo"></output>
+        <p id="codepoints" class="codepoints"></p>
+      </section>
+    </div>
+
+    <aside class="code" aria-labelledby="code-title">
+      <div class="code-head">
+        <h2 id="code-title"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></svg>main.blood</h2>
+        <button type="button" id="copy-code"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copyCode">코드 복사</span></button>
+      </div>
+      <pre tabindex="0" aria-labelledby="code-title"><code id="snippet"></code></pre>
+      <p id="explain"></p>
+      <div class="install">
+        <code id="install-cmd">blood pkg add github:1uv0cean/blood-hangul@v0.2.0 <span>--name hangul</span></code>
+        <button type="button" class="quiet" id="copy-install"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copyInstall">설치 명령 복사</span></button>
+      </div>
+      <p class="run" data-i18n="run">설치 후 앱의 main.blood에 코드를 붙여넣고 blood run을 실행하세요.</p>
+    </aside>
+  </div>
+</main>
+
+<footer class="wrap">
+  <span class="signature"><img src="./mark.svg" width="25" height="25" alt="">blood-hangul</span>
+  <a href="https://github.com/1uv0cean/blood-hangul#readme" data-i18n="footInstall">설치와 API (README)</a>
+  <a href="https://github.com/1uv0cean/blood-hangul/blob/main/docs/API.md" data-i18n="footDocs">API 문서</a>
+  <a href="https://github.com/1uv0cean/blood-hangul/blob/main/bench/README.md" data-i18n="footBench">벤치마크</a>
+  <a href="https://github.com/1uv0cean/blood-hangul/blob/main/LICENSE" data-i18n="footLicense">MIT 라이선스</a>
+</footer>
+
+<p id="toast" role="status"></p>
+<dialog id="manual" aria-labelledby="manual-title">
+  <p id="manual-title" data-i18n="manual">자동 복사를 할 수 없습니다. 선택된 글을 Ctrl+C 또는 ⌘C로 복사하세요.</p>
+  <textarea id="manual-text" rows="7" readonly aria-labelledby="manual-title"></textarea>
+  <form method="dialog"><button class="solid" data-i18n="close">닫기</button></form>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,32 @@
+namespace hangul
+
+test "initial clusters expand exactly the eleven compound finals" {
+    for pair in [
+        ("ㄳ", "ㄱㅅ"), ("ㄵ", "ㄴㅈ"), ("ㄶ", "ㄴㅎ"), ("ㄺ", "ㄹㄱ"),
+        ("ㄻ", "ㄹㅁ"), ("ㄼ", "ㄹㅂ"), ("ㄽ", "ㄹㅅ"), ("ㄾ", "ㄹㅌ"),
+        ("ㄿ", "ㄹㅍ"), ("ㅀ", "ㄹㅎ"), ("ㅄ", "ㅂㅅ")
+    ] {
+        assert expand_initial_clusters(pair.0) == pair.1
+    }
+}
+
+test "initial clusters preserve everything else" {
+    for text in [
+        "", "ㄲㄸㅃㅆㅉ", "ㅘㅢ", "ㄱㅅ", "값 몫 닭",
+        "\u{1100}\u{1161}\u{11b9}", "\u{11aa}", "abc 123 😀\u{0}"
+    ] {
+        assert expand_initial_clusters(text) == text
+    }
+    assert expand_initial_clusters("값ㄳ") == "값ㄱㅅ"
+    assert expand_initial_clusters("a😀ㅄ\u{0}ㄲㄺ") == "a😀ㅂㅅ\u{0}ㄲㄹㄱ"
+}
+
+test "initial clusters opt into search without changing literal search" {
+    let text = "가수 ㄳ"
+    assert find_match(text, "ㄳ") == .Some(Match { start: 7, end: 10 })
+    assert find_match(text, expand_initial_clusters("ㄳ")) == .Some(Match { start: 0, end: 6 })
+    assert find_match("법상", expand_initial_clusters("ㅄ")) == .Some(Match { start: 0, end: 6 })
+    assert find_match("법상", "ㅄ") == .None
+    assert find_match("ㄳ", expand_initial_clusters("ㄳ")) == .None
+    assert find_match(text, expand_initial_clusters("")) == .None
+}

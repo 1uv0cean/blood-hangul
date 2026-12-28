@@ -1,0 +1,7 @@
+{
+  "name": "blood-hangul-browser-tests",
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.58.0"
+  }
+}

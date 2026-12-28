@@ -14,6 +14,19 @@ pub fn main() {
     assert matches == [0u64, 2u64]
     assert index.count("ㅅㅇ") == 1
     assert hangul.with_particle("부산", .Direction) == .Some("부산으로")
+    // Full syllables stay literal. Only standalone initials act as wildcards.
+    let query = hangul.SearchQuery.new("한ㄱ")
+    assert query.matches(titles[0]) && query.matches(titles[2])
+    assert !query.matches("환경 보고서")
+    assert hangul.find_match("한국어", "한글") == .None
+    let expanded = hangul.expand_initial_clusters("ㄳ")
+    assert expanded == "ㄱㅅ"
+    assert hangul.SearchQuery.new(expanded).matches("감사")
+    let label = "😀한글 교실"
+    if query.find(label) is .Some(hit) {
+        assert hit.start == 4 && hit.end == 10
+        assert label[hit.start..hit.end] == "한글"
+    } else { assert false }
     // A nonzero exit on any public API regression, also in release builds.
     assert jamo == "ㅎㅏㄴ" && joined == "한" && initial_text == "ㄷㅎㅁㄱ"
     assert matched && directed == "서울로" && greeting == "안녕"
