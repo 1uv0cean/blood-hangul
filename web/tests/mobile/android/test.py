@@ -23,6 +23,9 @@ KEYS = {
     'ㅎ': (1, .50),
     'ㅏ': (1, .80),
     'ㅡ': (2, .80),   # shift ㅋㅌㅊㅍㅠㅜㅡ delete
+    'ㅅ': (0, .45),
+    'ㅛ': (0, .55),
+    'ㅣ': (1, .90),
     'del': (2, .925),
     'lang': (3, .30),  # only used when the keyboard starts in English
     'space': (3, .55),
@@ -164,6 +167,7 @@ def main():
     time.sleep(1)  # let scrollIntoView settle
     page = state()
     print('Testing', page['version'], flush=True)
+    assert page['version'] == os.environ['EXPECTED_VERSION'], page
     assert page['value'] == 'ㅎㄱ', page
     assert marks(page) == [['한글']], page
     save('00-loaded')
@@ -196,12 +200,23 @@ def main():
         press(points, key, value, mark)
     press(points, 'del', '한그', '한글')  # two-set IMEs remove one jamo while composing
     page = press(points, 'ㄹ', '한글', '한글')
-    ended = page['ended']
+    # An IME may use a non-composing input without sending compositionend on a space.
+    # Confirm the committed prefix by typing another word, including a resyllabified ㅅ.
     page = press(points, 'space', '한글 ', '한글')
-    page = wait('composition committed', lambda: (p := state())['ended'] > ended and p)
+    assert page['finalInput'], page
+    for key, value, mark in [('ㄱ', '한글 ㄱ', '한글 교'), ('ㅛ', '한글 교', '한글 교'),
+                             ('ㅅ', '한글 굣', TARGET), ('ㅣ', '한글 교시', TARGET), ('ㄹ', TARGET, TARGET)]:
+        page = press(points, key, value, mark)
+    save('typed')
+    # Tap the non-interactive help text under #q. Focus must leave the field without losing text.
+    tap((points['ㅎ'][0], 340))
+    page = wait('committed text after blur', lambda: (p := state()) and not p['focused'] and
+                p['value'] == TARGET and marks(p) == [[TARGET]] and p)
+    assert page['started'] == page['ended'], page
     assert page['composing'] > 0, 'no composing input was seen: the text did not come from an IME composition'
     assert not page['untrusted'], page
-    print(f'PASS: trusted={page["trusted"]} composing={page["composing"]} compositionend={page["ended"]}')
+    print(f'PASS: trusted={page["trusted"]} composing={page["composing"]} '
+          f'compositionstart={page["started"]} compositionend={page["ended"]}')
 
 
 try:

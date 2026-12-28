@@ -1,41 +1,96 @@
-name: Blood Hangul CI
+name: Native Korean keyboards
 on:
   workflow_dispatch:
     inputs:
       target:
         description: Playground to test
         type: choice
-        options: [pages, build]
-        default: pages
+        options: [build, pages]
+        default: build
+      device:
+        description: Device
+        type: choice
+        options: [both, android, ios]
+        default: both
+
 permissions:
   contents: read
+
 jobs:
+  build:
+    if: inputs.target == 'build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BLOOD_TOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the same static files as GitHub Pages
+        run: |
+          sh ./scripts/install-blood.sh
+          export BLOOD="$PWD/.cache/blood/0.0.25/blood"
+          export BLOOD_CC="$(command -v clang-18 || command -v clang)"
+          if ! command -v wasm-ld-18 && ! command -v wasm-ld; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends lld-18
+          fi
+          export BLOOD_WASM_LD="$(command -v wasm-ld-18 || command -v wasm-ld)"
+          node web/build.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playground
+          path: .cache/web/
+          if-no-files-found: error
+          retention-days: 5
+
   mobile:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.target == 'pages') }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            device: android
-          - os: macos-15
-            device: ios
-    runs-on: ${{ matrix.os }}
+        device: ${{ fromJSON(inputs.device == 'ios' && '["ios"]' || inputs.device == 'android' && '["android"]' || '["android","ios"]') }}
+    runs-on: ${{ matrix.device == 'ios' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: inputs.target == 'build'
+        with:
+          name: playground
+          path: .cache/web
       - name: Allow this runner to access KVM
         if: matrix.device == 'android'
         run: sudo chown "$USER" /dev/kvm
       - name: Tap Korean keys on the system keyboard
+        shell: bash
         env:
-          DEMO_URL: https://1uv0cean.github.io/blood-hangul/
-        run: bash web/tests/mobile/${{ matrix.device }}/run.sh
+          DEVICE: ${{ matrix.device }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          if [[ $TARGET == build ]]; then
+            export DEMO_URL=http://127.0.0.1:8787/
+            python3 -m http.server 8787 --bind 127.0.0.1 --directory .cache/web &
+            server=$!
+            trap 'kill "$server" || true' EXIT
+          else
+            export DEMO_URL=https://1uv0cean.github.io/blood-hangul/
+          fi
+          version=$(awk -F'"' '/^ +version:/ { print $2; exit }' package.blood)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          export EXPECTED_VERSION=v$version
+          curl -fsS --retry 4 --retry-connrefused "$DEMO_URL" | grep -F "<span>$EXPECTED_VERSION</span>"
+          bash "web/tests/mobile/$DEVICE/run.sh"
       - name: Save keyboard evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.device }}-keyboard
           path: .cache/evidence/
-          retention-days: 5
+          retention-days: 7
+          if-no-files-found: error

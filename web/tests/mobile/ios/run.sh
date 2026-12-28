@@ -10,7 +10,8 @@ mkdir -p "$evidence"
 tmp=$(mktemp -d)
 cp web/tests/mobile/ios/{App.swift,KeyboardTests.swift,project.rb} "$tmp/"
 cd "$tmp"
-sed -i '' "s|__DEMO_URL__|$DEMO_URL|" KeyboardTests.swift
+[[ $EXPECTED_VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+sed -i '' -e "s|__DEMO_URL__|$DEMO_URL|" -e "s|__EXPECTED_VERSION__|$EXPECTED_VERSION|" KeyboardTests.swift
 if ! ruby -rxcodeproj -e 'exit 0' 2>/dev/null; then gem install xcodeproj -v 1.27.0 --no-document; fi
 ruby project.rb
 xcodebuild -version

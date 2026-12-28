@@ -14,15 +14,17 @@ public class Main extends Activity {
     // Installs trusted-input counters once, then returns what the page shows.
     private static final String OBSERVE =
         "(()=>{const q=document.querySelector('#q');if(!q)return null;" +
-        "if(!window.__h){const h=window.__h={trusted:0,untrusted:0,composing:0,ended:0,scrolled:false};" +
+        "if(!window.__h){const h=window.__h={trusted:0,untrusted:0,composing:0,started:0,ended:0,finalInput:false,scrolled:false};" +
         "q.addEventListener('input',e=>{e.isTrusted?h.trusted++:h.untrusted++;if(e.isComposing)h.composing++;" +
+        "h.finalInput=e.isTrusted&&!e.isComposing;" +
         "setTimeout(()=>q.scrollIntoView({block:'start'}))},true);" +
-        "q.addEventListener('compositionend',e=>{if(e.isTrusted)h.ended++},true)}" +
+        "q.addEventListener('compositionstart',()=>h.started++,true);" +
+        "q.addEventListener('compositionend',()=>h.ended++,true)}" +
         "const h=window.__h,hits=[...document.querySelectorAll('#hits .text')].map(n=>({text:n.textContent," +
         "marks:[...n.querySelectorAll('mark')].map(m=>m.textContent)}));" +
         "if(!h.scrolled&&hits.length){q.scrollIntoView({block:'start'});h.scrolled=true}" +
         "return JSON.stringify({version:document.querySelector('.release span')?.textContent,value:q.value,focused:document.activeElement===q,hits,trusted:h.trusted," +
-        "untrusted:h.untrusted,composing:h.composing,ended:h.ended})})()";
+        "untrusted:h.untrusted,composing:h.composing,started:h.started,ended:h.ended,finalInput:h.finalInput})})()";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;

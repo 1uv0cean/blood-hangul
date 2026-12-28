@@ -35,7 +35,9 @@ test "index equals top on tricky queries" {
         "ㅗ디ㅣㅐ", "Abc abc", "ABC", "a b", "한글 😀", "👩‍💻 사과 농장", "!?.,", "ㅏㅑㅓ", "ㄱㅅ", "값싼 시장", "괜찮은 카페",
         decompose("한글 서울역", .Conjoining), "\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}",
         "\u{1112} \u{1161}", "\u{1112}", "\u{1161}\u{11ab}", "하\u{11ab}글", "café 카페", "한🙂글",
-        "갤럭시 S24", "갤럭시 S25", "아이폰15", "X한글2", "날씨", "우리 나랴", "GKSRMF"
+        "갤럭시 S24", "갤럭시 S25", "아이폰15", "X한글2", "날씨", "우리 나랴", "GKSRMF",
+        "go", "해", "재가", "대구", "내가", "네트워크 network", "network (work)", "word", "worker", "work2",
+        "hello", "drinks", "set", "forget", "forget get", "눈", "코드 code", "encode", "한글 교실", "드릴까요"
     ]
     let index = SmartIndex.new(rows)
     let queries = [
@@ -43,7 +45,9 @@ test "index equals top on tricky queries" {
         "닭", "앉", "앉ㅇ", "ㄳ", "ㅄ", "ㄺ", "서울 여", "서울역", "서울 역", "gksrmf", "gksrm", "ㅗ디ㅣㅐ", "한굴", "한ㄹ", "핝글",
         "한글교실", "글한", "닭갈빙", "abc", "a b", "hello", "😀", "!", "ㅏ", "가", "rk", "zzqx", "a", "gr", "값싼", "괞찮은",
         "\u{1112}\u{1161}\u{11ab}", "\u{1112}", "\u{11ab}", "한\u{1100}", "읽기", "café", "가나다라마바사아자차카타파하가나다라",
-        "갤럭씨 S24", "아이퐁15", "X한굴2", "나라", "GKSRMF"
+        "갤럭씨 S24", "아이퐁15", "X한굴2", "나라", "GKSRMF",
+        "go", "Go", "eh", "em", "the", "work", "재가", "재가", "솓", "ㅎㄷㅅ", "ㅗ디ㅣㅐ", "챙ㄷ",
+        "sork", "eorn", "sns", "SNS", "gksrnf", "한ㄱ", "한글", "문"
     ]
     for q in queries { assert check(rows, index, q) }
 }

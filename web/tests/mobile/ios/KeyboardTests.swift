@@ -46,6 +46,7 @@ final class KeyboardTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
         app.launch()
         var seen = try waitFor(["ㅎㄱ"], mark: "한글", timeout: 30)
+        XCTAssertEqual(seen.version, "__EXPECTED_VERSION__")
         let field = app.webViews.searchFields.firstMatch
         let control = field.waitForExistence(timeout: 4) ? field : app.webViews.textFields.firstMatch
         XCTAssertTrue(control.exists, String(app.debugDescription.prefix(3000)))
