@@ -62,18 +62,19 @@ final class KeyboardTests: XCTestCase {
         if hasTip && next.isHittable {
             next.tap()
         } else {
-            // iPhone 16 portrait. The introductory button sits below the last key row.
+            // Portrait iPhone. The introductory button sits below the last key row.
             // If no tip is present, this is the blank space below the space bar.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.947)).tap()
         }
         XCTAssertTrue(delete.waitForExistence(timeout: 12))
         XCTAssertTrue(keys["ㅎ"].waitForExistence(timeout: 8), "Korean two-set keyboard is unavailable")
         try save("ios-keyboard")
-        func tapKey(_ key: XCUIElement) {
+        func tapKey(_ key: XCUIElement, count: Int = 1) {
             let frame = key.frame
             XCTAssertFalse(frame.isEmpty)
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            let center = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+            for _ in 0..<count { center.tap() }
         }
         for _ in 0..<2 { tapKey(delete) }
         seen = try waitFor([""], after: seen.inputs)
@@ -114,5 +115,22 @@ final class KeyboardTests: XCTestCase {
         seen = try waitFor(["한글 교실 "], mark: "한글 교실", after: seen.inputs)
         XCTAssertEqual(seen.starts, seen.ends)
         print("Korean iOS keyboard passed on", seen.version)
+
+        // Fill the field with key taps and compose a syllable at the limit.
+        let remaining = 120 - seen.query.count
+        let prefix = seen.query + String(repeating: "ㅎ", count: remaining - 1)
+        tapKey(keys["ㅎ"], count: remaining)
+        seen = try waitFor([prefix + "ㅎ"], after: seen.inputs)
+        tapKey(keys["ㅏ"])
+        seen = try waitFor([prefix + "하"], after: seen.inputs)
+        tapKey(keys["ㄴ"])
+        seen = try waitFor([prefix + "한"], after: seen.inputs)
+        tapKey(keys["ㄱ"])
+        seen = try waitFor([prefix + "한ㄱ", prefix + "한"], after: seen.inputs)
+        tapKey(space)
+        seen = try waitFor([prefix + "한"], after: seen.inputs)
+        XCTAssertEqual(seen.starts, seen.ends)
+        try save("ios-limit")
+        print("PASS: composed 한 at position 120 and preserved it after committing overflow")
     }
 }

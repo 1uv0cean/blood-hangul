@@ -15,12 +15,18 @@ sed -i '' -e "s|__DEMO_URL__|$DEMO_URL|" -e "s|__EXPECTED_VERSION__|$EXPECTED_VE
 if ! ruby -rxcodeproj -e 'exit 0' 2>/dev/null; then gem install xcodeproj -v 1.27.0 --no-document; fi
 ruby project.rb
 xcodebuild -version
+case "$DEVICE" in
+    ios) major=18; model=16 ;;
+    ios26) major=26; model=17 ;;
+    *) exit 1 ;;
+esac
 runtime=$(xcrun simctl list runtimes -j | python3 -c '
 import json,sys
-print(next(r["identifier"] for r in json.load(sys.stdin)["runtimes"]
-           if r["isAvailable"] and r["name"].startswith("iOS 18.")))')
+available = [r for r in json.load(sys.stdin)["runtimes"]
+             if r["isAvailable"] and r["name"].startswith("iOS " + sys.argv[1] + ".")]
+print(max(available, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])' "$major")
 echo "$runtime"
-id=$(xcrun simctl create Hangul com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
+id=$(xcrun simctl create Hangul "com.apple.CoreSimulator.SimDeviceType.iPhone-$model" "$runtime")
 data="$HOME/Library/Developer/CoreSimulator/Devices/$id/data"
 collect() {
     xcrun simctl io "$id" screenshot "$evidence/ios-screen.png" || true
