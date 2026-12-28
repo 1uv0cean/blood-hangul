@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install pinned Blood and verify official digest
@@ -43,8 +43,10 @@ jobs:
           $json = & $blood --db .cache/compiler bench bench/ --samples 5 --warmup-ms 20 --min-ms 60 --json
           if ($LASTEXITCODE) { Write-Output $json; exit $LASTEXITCODE }
           $report = ($json -join [Environment]::NewLine) | ConvertFrom-Json
-          if (!$report.ok -or !$report.benchmarks) { throw 'Missing benchmark results.' }
-          $table = @('## Hangul benchmarks', '', 'Short CI run. Timings vary with the runner. Only allocation checks block the build.', '',
+          $cases = @($report.benchmarks | ForEach-Object { $_.name } | Sort-Object -Unique)
+          if (!$report.ok -or $cases.Count -lt 33) { throw 'Expected at least 33 distinct benchmark results.' }
+          Write-Output "Measured $($cases.Count) distinct benchmark cases."
+          $table = @('## Hangul benchmarks', '', 'Short CI run. Timings vary with the runner. CI checks case coverage and allocations.', '',
             '| Case | Median ns/op | Allocations/op | Heap bytes/op |', '| --- | ---: | ---: | ---: |')
           foreach ($row in $report.benchmarks) {
             $case = $row.name -replace '^hangul_bench\.bench_', ''
