@@ -38,11 +38,12 @@ final class KeyboardTests: XCTestCase {
         continueAfterFailure = false
         addTeardownBlock {
             if self.testRun?.hasSucceeded != true {
-                print(self.app.keyboards.debugDescription.prefix(5000))
                 try self.save("ios-final")
+                print(self.app.keyboards.debugDescription.prefix(5000))
             }
         }
         app.launchEnvironment["DEMO_URL"] = "__DEMO_URL__"
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
         app.launch()
         var seen = try waitFor(["ㅎㄱ"], mark: "한글", timeout: 30)
         let field = app.webViews.searchFields.firstMatch
@@ -51,10 +52,21 @@ final class KeyboardTests: XCTestCase {
         control.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
-        try save("ios-keyboard")
         let keys = keyboard.keys
         let delete = keys["delete"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 3))
+        if !delete.waitForExistence(timeout: 3) {
+            // A new Simulator can put the first-run QuickPath tip over the keys.
+            let next = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "계속"])).firstMatch
+            if next.waitForExistence(timeout: 3) {
+                next.tap()
+            } else if keyboard.keys.count == 0 {
+                try save("ios-tip")
+                keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)).tap()
+            }
+        }
+        XCTAssertTrue(delete.waitForExistence(timeout: 12), "No delete key after the keyboard opened")
+        try save("ios-keyboard")
+        print("Keyboard layout", keyboard.debugDescription.prefix(5000))
         for _ in 0..<2 { delete.tap() }
         seen = try waitFor([""], after: seen.inputs)
 

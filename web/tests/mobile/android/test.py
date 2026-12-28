@@ -98,9 +98,17 @@ def focus():
     # Slow emulator boots sometimes show a System UI wait dialog over the app. Wait for
     # System UI only. An app or keyboard failure must still fail the test.
     for attempt in range(5):
+        if state()['focused']:
+            return
         xml = f'/sdcard/focus-{attempt}.xml'
-        adb('shell', 'uiautomator', 'dump', xml)
-        nodes = ET.fromstring(adb('shell', 'cat', xml))
+        try:
+            adb('shell', 'uiautomator', 'dump', xml)
+            nodes = ET.fromstring(adb('shell', 'cat', xml))
+        except (subprocess.SubprocessError, ET.ParseError) as error:
+            # Android may kill the accessibility dumper while the emulator is booting.
+            print('Waiting for accessibility after boot:', error, flush=True)
+            time.sleep(3)
+            continue
         field = nodes.find(".//node[@package='dev.hanguldroid'][@class='android.widget.EditText'][@text='ㅎㄱ']")
         if field is not None:
             left, top, right, bottom = map(int, re.findall(r'\d+', field.get('bounds')))

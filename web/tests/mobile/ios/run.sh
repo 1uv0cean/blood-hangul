@@ -43,4 +43,5 @@ xcrun simctl boot "$id"
 xcrun simctl bootstatus "$id" -b
 prefs read NSGlobalDomain AppleKeyboards
 xcodebuild test -scheme Playground -destination "platform=iOS Simulator,id=$id" \
-  -parallel-testing-enabled NO -derivedDataPath "$tmp/build" -quiet
+  -parallel-testing-enabled NO -derivedDataPath "$tmp/build" 2>&1 | tee "$evidence/ios-test.log" | \
+    grep -E 'Observed|Layout|Keyboard|error:|Testing |Test Case |passed|failed|XCTAssert' | cut -c1-300

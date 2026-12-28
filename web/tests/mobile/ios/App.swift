@@ -21,7 +21,7 @@ final class App: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
             const row = Array.from(document.querySelectorAll('#hits .text'))
               .find(node => node.textContent === '한글 교실')
             const state = JSON.stringify({
-              query: field.value, mark: row?.querySelector('mark')?.textContent || '',
+              query: field.value, mark: row?.querySelector('mark')?.textContent.trim() || '',
               focus: field === document.activeElement, inputs, starts, ends,
               version: document.querySelector('.release span')?.textContent
             })
