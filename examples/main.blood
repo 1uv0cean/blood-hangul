@@ -32,6 +32,11 @@ pub fn main() {
     assert catalog.top(input, 2) == hits
     let layout = hangul.SmartQuery.new("gksrmf", live)
     assert catalog.top(layout, 1)[0].hit.kind == .Keyboard
+    // Use an explicit conversion only when the user asked to switch keyboards.
+    let english = hangul.SmartQuery.new("go", live)
+    assert english.find("해") == .None
+    assert english.find("go") is .Some(_)
+    assert hangul.from_keys("go") == "해"
     assert hangul.SmartQuery.new("한그", hangul.SearchOptions.strict()).find("한글") == .None
     let expanded = hangul.expand_initial_clusters("ㄳ")
     assert expanded == "ㄱㅅ"

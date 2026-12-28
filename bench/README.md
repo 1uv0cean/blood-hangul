@@ -1,4 +1,76 @@
-# blood-hangul benchmarks · v0.3.0
+# blood-hangul benchmarks
+
+[Keyboard layout accuracy](#keyboard-layout-accuracy) · [v0.3.0 performance](#ranked-search-over-one-million-labels) · [한국어](../docs/USAGE.ko.md#한영-보정-검증)
+
+## Keyboard layout accuracy
+
+**v0.3.0 → v0.3.1** · [Run the comparison](layout.mjs) · [Raw counts and WebAssembly hashes](results/v0.3.1-layout.json)
+
+How often does live search suggest the wrong language? For this test we assume every query is intentional. A hit on a row written only in the other script is therefore an unwanted suggestion. Each row counts at most once per query. We count both keyboard and typo suggestions with the default live options.
+
+| Queries × rows in the other language | Pairs | v0.3.0 hits | v0.3.1 hits | Queries with at least one hit |
+| --- | ---: | ---: | ---: | ---: |
+| English → Korean, held out | 5,000,000 | 99 | 84 | 10 → 6 |
+| Korean → English, held out | 5,000,000 | 40 | 0 | 10 → 0 |
+| Both directions, held out | 10,000,000 | 139 | 84 | 20 → 6 |
+| Both directions, development sets | 4,000,000 | 520 | 0 | 34 → 0 |
+
+The held-out comparison shows **39.6% fewer unwanted pairs**. The remaining 84 pairs involve six English queries. The development sets helped tune the filter, so their results should not be used to predict performance on new queries.
+
+### What gets harder to find?
+
+Here we make the opposite assumption. A person **intended** the word in the row but used the wrong layout. We generate the query with `to_keys` for Korean or `from_keys` for English, and require a `Keyboard` match spanning the entire original row. The two-set layout is ambiguous. For instance, `go` could be a word or the keys for `해`.
+
+| Intended input | v0.3.0 recovered | v0.3.1 recovered |
+| --- | ---: | ---: |
+| Korean words | 5,000 / 5,000 | 4,990 / 5,000 |
+| English words | 4,916 / 5,000 | 4,790 / 5,000 |
+| Single modern Hangul syllables | 11,172 / 11,172 | 11,061 / 11,172 |
+| Explicit `from_keys(to_keys(syllable))` | 11,172 / 11,172 | 11,172 / 11,172 |
+
+These are controlled scenarios. They do not estimate real user intent, typo frequency, or the false-positive rate of a production search. They use isolated tokens and omit mixed-script product names, abbreviations with case, multiword queries and punctuation. The recovery samples reuse words from the same lists.
+
+### Reproduce the comparison
+
+1. In separate checkouts of `v0.3.0` and `v0.3.1`, follow the [build instructions](../CONTRIBUTING.md) for Blood 0.0.25 and run `node web/build.mjs`. Keep both `.cache/web/hangul.wasm` files.
+2. From v0.3.1 use Node 22 or later. Pass the paths in the same order as the two columns. With no arguments the script measures only the current build.
+
+```sh
+node bench/layout.mjs ../blood-hangul-v030/.cache/web/hangul.wasm .cache/web/hangul.wasm
+```
+
+The script downloads two SHA-256-pinned files from [Hermit Dave’s FrequencyWords](https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018), based on [OpenSubtitles 2018](https://opus.nlpl.eu/OpenSubtitles2018.php). The source lists use [CC BY-SA 4.0](https://github.com/hermitdave/FrequencyWords#license). To work offline set `WORD_DIR` to a directory containing the original `en_50k.txt` and `ko_50k.txt`. Only counts and hashes are published here. The library and demo do not fetch word lists.
+
+Keep only lowercase ASCII words of at least two letters in English and complete modern syllables in Korean. Retain file order. In each direction use ranks 1–500 against 1–2,000 and ranks 501–1,000 against 2,001–4,000 for development. Reserve the pairs from ranks 1,001–2,000 against 4,001–9,000 for evaluation. Recovery uses ranks 1–5,000 per language. The recorded modules come from the published v0.3.0 demo and the Linux v0.3.1 build. Local toolchains can produce different module hashes.
+
+### Preparing a query
+
+The [native layout cases](layout.blood) create a live query and search one label on every iteration. Each case rotates through eight inputs. The protected-word case finds literal English. The recovery case finds the Korean phrase from its Latin keys.
+
+| Query preparation plus one search | v0.3.0 | v0.3.1 | Allocations per call | Heap bytes per call |
+| --- | ---: | ---: | ---: | ---: |
+| Protected words, including `go` and `WORK` | 539 ns | 422 ns | 12.125 → 3 | 1,021 → 136 |
+| Layout recovery, including `gksrmf` | 712 ns | 853 ns | 11 → 11 | 960 → 960 |
+
+Protected words skip extra candidate construction. Preparing a valid keyboard correction took longer on this machine. A prepared query pays this cost once and can be reused for many rows.
+
+To reproduce, copy `bench/layout.blood` into the v0.3.0 checkout as well. Run `blood bench bench/ -k layout_ --samples 15 --warmup-ms 100 --min-ms 240 --json` in each checkout. On a Windows x64 laptop (Core Ultra 5 125U, Blood 0.0.25 and Clang 21.1.8), the order was v0.3.0, v0.3.1, v0.3.1, v0.3.0. Each time is the median of 30 per-iteration samples, pooling two runs. Allocation counts and bytes are averages per call. Results can vary with the toolchain and system load. [Sample batches and counters](results/v0.3.1-preparation.json)
+
+### Comparing search behavior across versions
+
+The [compatibility check](compatibility.mjs) uses a fixed seed and synthetic labels in all 16 combinations of the four search options. With layout suggestions off, v0.3.0 and v0.3.1 agreed on 112,000 query and row pairs and 4,000 top-ten lists. With suggestions on, 17,152 pairs had an exact, initial, spacing or composing match in at least one version. Every such match kept its kind and original byte range. The script also checks both directions of explicit conversion on 8,000 generated queries. These counts include repeated inputs.
+
+```sh
+node bench/compatibility.mjs ../blood-hangul-v030/.cache/web/hangul.wasm .cache/web/hangul.wasm
+```
+
+The script exits on the first difference outside keyboard or typo suggestions and prints the two module hashes on success. It runs offline. Compare those hashes with the [measured builds](results/v0.3.1-layout.json) when using the published modules.
+
+### Checking the ranked index
+
+For v0.3.1 we also ran `./scripts/scale.ps1 -Rows 1000000 -Reps 1 -Rounds 1` as a correctness check. Across ten queries on a million synthetic labels, the top ten results from the index and the direct search agreed with the reference ranking, with typo correction both on and off and in strict mode. The harness checks the original row, match reason and byte range. The final `verify` record reported zero differences. The timing table below uses the longer v0.3.0 run.
+
+## Performance measurements · v0.3.0
 
 [Reproduce the run](large/README.md) · [170 timing rows (CSV)](results/v0.3.0.csv) · [Raw runs, environment and CSV](https://github.com/1uv0cean/blood-hangul/releases/download/v0.3.0/blood-hangul-benchmarks-v0.3.0.zip) · [한국어](../docs/USAGE.ko.md#성능-측정)
 

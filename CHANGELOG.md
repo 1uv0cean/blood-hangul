@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.1](https://github.com/1uv0cean/blood-hangul/compare/v0.3.0...v0.3.1) · 2026-12-28
+
+- Reduced unintended English/Korean matches for live queries such as `go`, `work` and `문`. Preserved explicit two-set conversion, strict matching and ranking order. See [examples and limits](docs/API.md#keyboard-layout-suggestions).
+- Protected in-progress input on mobile, preserved the cursor when trimming to 120 characters and disabled autocorrection and capitalization in the query and keyboard fields. On small touchscreens the first edit folds examples and advanced options into a single row above the results. You can reopen them without losing settings.
+- Added [keyboard accuracy and recovery measurements](bench/README.md#keyboard-layout-accuracy) and [Android and iOS keyboard tests](web/tests/mobile/README.md).
+
 ## [0.3.0](https://github.com/1uv0cean/blood-hangul/compare/v0.2.0...v0.3.0) · 2026-12-28
 
 - Added [`SmartQuery`](docs/API.md#ranked-search) for Korean typeahead. Choose composition, space handling, keyboard layout recovery and single-key typo suggestions independently.

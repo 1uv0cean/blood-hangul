@@ -87,6 +87,8 @@ node playground.mjs
 
 To use an existing Chrome/Chromium binary, set `BROWSER_EXECUTABLE` instead of downloading a browser. For WebKit, install the matching Playwright WebKit build and run `node playground.mjs --webkit`. The tests start a local loopback server, use synthetic input, check both languages and all four tools, and fail on network requests during interaction. Use `--live` only when testing the matching release on GitHub Pages.
 
+For changes to typed input, see [Testing Korean keyboards](web/tests/mobile/README.md). For layout heuristics, compare [both accidental matches and recovery](bench/README.md#keyboard-layout-accuracy) and keep `SmartQuery.top` and `SmartIndex.top` in agreement.
+
 The wordmark, droplet favicon and jamo assembly diagram are self-contained SVGs. When changing them, use `node artwork.mjs` in `web/tests` to render the README banner and social preview. Check that a Korean font is available locally and inspect both PNGs before committing.
 
 [CI](.github/workflows/ci.yml) tests the native package, runs the Windows benchmark smoke checks and builds the browser page separately. Only a successful main-branch run deploys the static output to Pages.

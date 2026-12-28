@@ -1,0 +1,91 @@
+{
+  "node": "v22.16.0",
+  "results": [
+    {
+      "revision": "525f9b560de45753a5ea01069454e72e9aa541c6",
+      "wasm_sha256": "cecfbf5f16ec9f61dbfab469a1d0bfd5da6224d3c1b848d390e2ce349a72db90",
+      "english_query": {
+        "matches": 292,
+        "affected": 14,
+        "pairs": 1000000,
+        "queries": 500
+      },
+      "korean_query": {
+        "matches": 11,
+        "affected": 6,
+        "pairs": 1000000,
+        "queries": 500
+      },
+      "next_english_query": {
+        "matches": 189,
+        "affected": 7,
+        "pairs": 1000000,
+        "queries": 500
+      },
+      "next_korean_query": {
+        "matches": 28,
+        "affected": 7,
+        "pairs": 1000000,
+        "queries": 500
+      },
+      "held_out_english_query": {
+        "matches": 99,
+        "affected": 10,
+        "pairs": 5000000,
+        "queries": 1000
+      },
+      "held_out_korean_query": {
+        "matches": 40,
+        "affected": 10,
+        "pairs": 5000000,
+        "queries": 1000
+      },
+      "recovered_korean_of_5000": 5000,
+      "recovered_english_of_5000": 4916,
+      "recovered_syllables_of_11172": 11172
+    },
+    {
+      "revision": "525f9b560de45753a5ea01069454e72e9aa541c6",
+      "wasm_sha256": "359224cce06ef2d7959e2d87cef90902dafe35e34970582f2e13087379233026",
+      "english_query": {
+        "matches": 0,
+        "affected": 0,
+        "pairs": 1000000,
+        "queries": 500
+      },
+      "korean_query": {
+        "matches": 0,
+        "affected": 0,
+        "pairs": 1000000,
+        "queries": 500
+      },
+      "next_english_query": {
+        "matches": 0,
+        "affected": 0,
+        "pairs": 1000000,
+        "queries": 500
+      },
+      "next_korean_query": {
+        "matches": 0,
+        "affected": 0,
+        "pairs": 1000000,
+        "queries": 500
+      },
+      "held_out_english_query": {
+        "matches": 84,
+        "affected": 6,
+        "pairs": 5000000,
+        "queries": 1000
+      },
+      "held_out_korean_query": {
+        "matches": 0,
+        "affected": 0,
+        "pairs": 5000000,
+        "queries": 1000
+      },
+      "recovered_korean_of_5000": 4990,
+      "recovered_english_of_5000": 4790,
+      "recovered_syllables_of_11172": 11061
+    }
+  ]
+}

@@ -1,0 +1,353 @@
+{
+  "platform": "Windows x64",
+  "cpu": "Intel Core Ultra 5 125U",
+  "blood": "0.0.25",
+  "clang": "21.1.8",
+  "command": "blood bench bench/ -k layout_ --samples 15 --warmup-ms 100 --min-ms 240 --json",
+  "runs": [
+    {
+      "version": "0.3.0",
+      "ok": true,
+      "benchmarks": [
+        {
+          "name": "hangul_bench.bench_layout_blocks",
+          "stats": {
+            "samples": 15,
+            "iters_per_sample": 32768,
+            "total_iters": 491520,
+            "total_ns": 262408700,
+            "min_ns_per_iter": 513.0157470703125,
+            "median_ns_per_iter": 521.9207763671875,
+            "mean_ns_per_iter": 533.8718668619791,
+            "p95_ns_per_iter": 631.494140625,
+            "max_ns_per_iter": 631.494140625,
+            "allocs_per_iter": 12.125,
+            "heap_bytes_per_iter": 1021,
+            "buffer_copies_per_iter": 0
+          },
+          "bytes_per_iter": null,
+          "mb_per_sec": null,
+          "hw": null,
+          "rss_bytes": 4599808,
+          "peak_rss_bytes": 4599808,
+          "checksum": 14008647,
+          "batch_ns": [
+            20692800,
+            17096800,
+            17288600,
+            17201400,
+            16982200,
+            17052900,
+            16974900,
+            17102300,
+            16810500,
+            18747100,
+            18174700,
+            17458300,
+            16816800,
+            16832400,
+            17177000
+          ]
+        },
+        {
+          "name": "hangul_bench.bench_layout_recovery",
+          "stats": {
+            "samples": 15,
+            "iters_per_sample": 32768,
+            "total_iters": 491520,
+            "total_ns": 354292600,
+            "min_ns_per_iter": 644.2596435546875,
+            "median_ns_per_iter": 727.081298828125,
+            "mean_ns_per_iter": 720.8101399739584,
+            "p95_ns_per_iter": 855.6671142578125,
+            "max_ns_per_iter": 855.6671142578125,
+            "allocs_per_iter": 11,
+            "heap_bytes_per_iter": 960,
+            "buffer_copies_per_iter": 0
+          },
+          "bytes_per_iter": null,
+          "mb_per_sec": null,
+          "hw": null,
+          "rss_bytes": 4603904,
+          "peak_rss_bytes": 4603904,
+          "checksum": 15184236,
+          "batch_ns": [
+            24693300,
+            25692500,
+            21980500,
+            24036900,
+            21111100,
+            25531800,
+            24178300,
+            23300400,
+            22141000,
+            21986200,
+            21770400,
+            24424100,
+            21582600,
+            28038500,
+            23825000
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.3.1",
+      "ok": true,
+      "benchmarks": [
+        {
+          "name": "hangul_bench.bench_layout_blocks",
+          "stats": {
+            "samples": 15,
+            "iters_per_sample": 65536,
+            "total_iters": 983040,
+            "total_ns": 475111500,
+            "min_ns_per_iter": 361.4410400390625,
+            "median_ns_per_iter": 453.2318115234375,
+            "mean_ns_per_iter": 483.30841064453125,
+            "p95_ns_per_iter": 852.0294189453125,
+            "max_ns_per_iter": 852.0294189453125,
+            "allocs_per_iter": 3,
+            "heap_bytes_per_iter": 136,
+            "buffer_copies_per_iter": 0
+          },
+          "bytes_per_iter": null,
+          "mb_per_sec": null,
+          "hw": null,
+          "rss_bytes": 4608000,
+          "peak_rss_bytes": 4608000,
+          "checksum": 28066119,
+          "batch_ns": [
+            25565100,
+            27068600,
+            24956700,
+            23687400,
+            25155900,
+            24242500,
+            25815900,
+            31602700,
+            35777600,
+            35911600,
+            29703000,
+            34553400,
+            37216400,
+            38016100,
+            55838600
+          ]
+        },
+        {
+          "name": "hangul_bench.bench_layout_recovery",
+          "stats": {
+            "samples": 15,
+            "iters_per_sample": 16384,
+            "total_iters": 245760,
+            "total_ns": 213404300,
+            "min_ns_per_iter": 773.91357421875,
+            "median_ns_per_iter": 855.6884765625,
+            "mean_ns_per_iter": 868.3443196614584,
+            "p95_ns_per_iter": 998.883056640625,
+            "max_ns_per_iter": 998.883056640625,
+            "allocs_per_iter": 11,
+            "heap_bytes_per_iter": 960,
+            "buffer_copies_per_iter": 0
+          },
+          "bytes_per_iter": null,
+          "mb_per_sec": null,
+          "hw": null,
+          "rss_bytes": 4612096,
+          "peak_rss_bytes": 4612096,
+          "checksum": 7565676,
+          "batch_ns": [
+            15801800,
+            12679800,
+            13571900,
+            14064200,
+            14019600,
+            13135400,
+            13952400,
+            15129500,
+            16365700,
+            15196300,
+            15120100,
+            13534600,
+            14089400,
+            13251100,
+            13492500
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.3.1",
+      "ok": true,
+      "benchmarks": [
+        {
+          "name": "hangul_bench.bench_layout_blocks",
+          "stats": {
+            "samples": 15,
+            "iters_per_sample": 65536,
+            "total_iters": 983040,
+            "total_ns": 411246000,
+            "min_ns_per_iter": 373.39935302734375,
+            "median_ns_per_iter": 419.05517578125,
+            "mean_ns_per_iter": 418.341064453125,
+            "p95_ns_per_iter": 457.77740478515625,
+            "max_ns_per_iter": 457.77740478515625,
+            "allocs_per_iter": 3,
+            "heap_bytes_per_iter": 136,
+            "buffer_copies_per_iter": 0
+          },
+          "bytes_per_iter": null,
+          "mb_per_sec": null,
+          "hw": null,
+          "rss_bytes": 4616192,
+          "peak_rss_bytes": 4616192,
+          "checksum": 28066119,
+          "batch_ns": [
+            27463200,
+            25876300,
+            28273700,
+            25988500,
+            25644200,
+            29518300,
+            28200200,
+            24471100,
+            30000900,
+            29839700,
+            26795600,
+            27902200,
+            28870700,
+            27322700,
+            25078700
+          ]
+        },
+        {
+          "name": "hangul_bench.bench_layout_recovery",
+          "stats": {
+            "samples": 15,
+            "iters_per_sample": 32768,
+            "total_iters": 491520,
+            "total_ns": 410633600,
+            "min_ns_per_iter": 740.0177001953125,
+            "median_ns_per_iter": 851.0162353515625,
+            "mean_ns_per_iter": 835.4361979166666,
+            "p95_ns_per_iter": 925.6195068359375,
+            "max_ns_per_iter": 925.6195068359375,
+            "allocs_per_iter": 11,
+            "heap_bytes_per_iter": 960,
+            "buffer_copies_per_iter": 0
+          },
+          "bytes_per_iter": null,
+          "mb_per_sec": null,
+          "hw": null,
+          "rss_bytes": 4612096,
+          "peak_rss_bytes": 4612096,
+          "checksum": 15184236,
+          "batch_ns": [
+            26058200,
+            27886100,
+            30136600,
+            30330700,
+            25812600,
+            28080700,
+            28565100,
+            24901600,
+            28155600,
+            30291600,
+            24956100,
+            26570500,
+            26621300,
+            24248900,
+            28018000
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.3.0",
+      "ok": true,
+      "benchmarks": [
+        {
+          "name": "hangul_bench.bench_layout_blocks",
+          "stats": {
+            "samples": 15,
+            "iters_per_sample": 32768,
+            "total_iters": 491520,
+            "total_ns": 300187500,
+            "min_ns_per_iter": 526.9561767578125,
+            "median_ns_per_iter": 581.768798828125,
+            "mean_ns_per_iter": 610.7330322265625,
+            "p95_ns_per_iter": 844.44580078125,
+            "max_ns_per_iter": 844.44580078125,
+            "allocs_per_iter": 12.125,
+            "heap_bytes_per_iter": 1021,
+            "buffer_copies_per_iter": 0
+          },
+          "bytes_per_iter": null,
+          "mb_per_sec": null,
+          "hw": null,
+          "rss_bytes": 4595712,
+          "peak_rss_bytes": 4595712,
+          "checksum": 14008647,
+          "batch_ns": [
+            25641900,
+            21462500,
+            18701700,
+            18500800,
+            21039700,
+            18268300,
+            17313900,
+            27670800,
+            20915100,
+            19278900,
+            19063400,
+            19925100,
+            17287900,
+            17850200,
+            17267300
+          ]
+        },
+        {
+          "name": "hangul_bench.bench_layout_recovery",
+          "stats": {
+            "samples": 15,
+            "iters_per_sample": 32768,
+            "total_iters": 491520,
+            "total_ns": 349614500,
+            "min_ns_per_iter": 656.3873291015625,
+            "median_ns_per_iter": 704.0924072265625,
+            "mean_ns_per_iter": 711.2925211588541,
+            "p95_ns_per_iter": 800.128173828125,
+            "max_ns_per_iter": 800.128173828125,
+            "allocs_per_iter": 11,
+            "heap_bytes_per_iter": 960,
+            "buffer_copies_per_iter": 0
+          },
+          "bytes_per_iter": null,
+          "mb_per_sec": null,
+          "hw": null,
+          "rss_bytes": 4599808,
+          "peak_rss_bytes": 4599808,
+          "checksum": 15184236,
+          "batch_ns": [
+            22295500,
+            24325300,
+            23071700,
+            21798400,
+            23370900,
+            26218600,
+            25924700,
+            24334500,
+            21508500,
+            24182400,
+            21975700,
+            23396700,
+            22325100,
+            22312000,
+            22574500
+          ]
+        }
+      ]
+    }
+  ]
+}

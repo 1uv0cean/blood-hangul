@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { chromium, webkit } from 'playwright-core';
+import { chromium, devices, webkit } from 'playwright-core';
 
 const live = process.argv.includes('--live');
 const browserType = process.argv.includes('--webkit') ? webkit : chromium;
@@ -133,10 +133,40 @@ async function check(browser, url) {
     await input.send('Input.insertText', { text: '한글' });
     assert.equal(await field('q'), '한글');
     assert.deepEqual(await marks(), ['한글']);
+    // At the limit the editor's own composition stays whole until commit, then only the excess goes.
+    const full = '가'.repeat(120);
+    await $('#q').fill(full);
+    await $('#q').press('End');
+    for (const text of ['ㅎ', '하', '한']) {
+      await input.send('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 });
+      assert.equal(await field('q'), full + text);
+    }
+    await input.send('Input.insertText', { text: '한' });
+    assert.equal(await field('q'), full);
+    // Deleting a composition jamo by jamo, then a space and the next word.
+    await $('#q').fill('');
+    for (const text of ['ㅎ', '하', '한', '하', 'ㅎ', '']) {
+      await input.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+      assert.equal(await field('q'), text);
+    }
+    for (const [typed, commit] of [['서울', true], [' ', true], ['여', false], ['역', true]]) {
+      if (typed === ' ') await input.send('Input.insertText', { text: typed });
+      else await input.send('Input.imeSetComposition', { text: typed, selectionStart: typed.length, selectionEnd: typed.length });
+      if (commit && typed !== ' ') await input.send('Input.insertText', { text: typed });
+    }
+    assert.equal(await field('q'), '서울 역');
+    assert.deepEqual(await marks(), ['서울역']);
     await input.detach();
   }
   // The badge names the direction of the keyboard layout correction.
   await click('#rows-details summary');
+  await $('#rows').fill('go\n해\n해리\n대구\n재가\nwork\nnetwork\nmeans');
+  for (const [query, expected] of [['go', ['go']], ['work', ['work', 'work']], ['eorn', ['대구']],
+    ['문', []], ['재가', ['재가', 'work']]]) {
+    await $('#q').fill(query);
+    assert.deepEqual(await marks(), expected, query);
+    if (query === 'work') assert.deepEqual(await $('#hits .text').allTextContents(), ['work', 'network']);
+  }
   await $('#rows').fill('hello');
   await $('#q').fill('ㅗ디ㅣㅐ');
   assert.equal(await $('#hits .badge').textContent(), '한글 자판 ㅗ디ㅣㅐ → hello');
@@ -202,6 +232,9 @@ async function check(browser, url) {
   assert.deepEqual(await $('#particles dd').allTextContents(), Array(5).fill('None'));
   await click('#tab-keys');
   assert.equal(await content('keys-out'), '안녕');
+  await $('#keys').fill('go');
+  assert.equal(await content('keys-out'), '해');
+  await $('#keys').fill('dkssud');
   await click('#key-dir [data-value="to"]');
   assert.equal(await field('keys'), '안녕');
   await $('#keys').fill('값'.repeat(40));
@@ -226,7 +259,7 @@ async function check(browser, url) {
   // Exercise the visible copy fallback without reading or overwriting the machine clipboard.
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   for (const [button, expected] of [
-    ['#copy-install', 'blood pkg add github:1uv0cean/blood-hangul@v0.3.0 --name hangul'],
+    ['#copy-install', 'blood pkg add github:1uv0cean/blood-hangul@v0.3.1 --name hangul'],
     ['#copy-code', await content('snippet')], ['[data-copy="jamo"]', 'ㄷㅎㅁㄱ'],
   ]) {
     await click(button);
@@ -240,6 +273,105 @@ async function check(browser, url) {
   console.log(browserType.name() + ' OK | ' + (live ? 'Pages' : 'local') +
     ' | 4 tools, Korean and English, 320–1366px, 3 copy fallbacks, no input requests');
   await context.close();
+}
+
+// Touch emulation in a desktop engine with scripted events. It is not a phone or a soft keyboard.
+async function mobile(browser, url) {
+  const context = await browser.newContext({ ...devices[browserType === webkit ? 'iPhone 13' : 'Pixel 7'], locale: 'ko-KR' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(12_000);
+  await page.goto(url);
+  await page.locator('#hits mark').first().waitFor();
+  const q = page.locator('#q');
+  const state = () => q.evaluate(i => [i.value, i.selectionStart, document.activeElement === i]);
+  await q.tap();
+  // The keyboard can leave very little space above it. Check focus and the first result together.
+  const initialSize = page.viewportSize();
+  // A keyboard can overlay a WKWebView without reducing visualViewport.height.
+  // Reproduce a partly scrolled view and a keyboard/accessory starting 420 CSS px down.
+  await page.setViewportSize({ width: 402, height: 750 });
+  await q.evaluate(i => window.scrollBy(0, i.getBoundingClientRect().top - 175));
+  await q.fill('한글 교실');
+  await page.waitForFunction(() => {
+    const input = document.querySelector('#q');
+    const hit = document.querySelector('#hits li');
+    return document.activeElement === input && input.getBoundingClientRect().top >= -1 &&
+      hit && hit.getBoundingClientRect().bottom <= 420;
+  }, undefined, { timeout: 3000 });
+  // iOS may recenter the field after every keystroke, leaving ~235 pt before its toolbar.
+  const rowDepth = () => page.evaluate(() => document.querySelector('#hits li').getBoundingClientRect().bottom -
+    document.querySelector('#q').getBoundingClientRect().top);
+  assert.ok(await rowDepth() <= 230, 'First result under an overlay after native focus centering');
+  // Once positioned, do not fight the person scrolling back to see options while typing.
+  await q.evaluate(i => window.scrollBy(0, i.getBoundingClientRect().top - 90));
+  const manualTop = await q.evaluate(i => i.getBoundingClientRect().top);
+  await q.fill('한글');
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.ok(Math.abs(await q.evaluate(i => i.getBoundingClientRect().top) - manualTop) < 2);
+  await page.setViewportSize({ width: 320, height: 360 });
+  await q.fill('한그');
+  await page.waitForFunction(() => {
+    const v = visualViewport;
+    const input = document.querySelector('#q');
+    const hit = document.querySelector('#hits li');
+    return input === document.activeElement && input.getBoundingClientRect().top >= v.offsetTop - 1 &&
+      hit && hit.getBoundingClientRect().bottom <= v.offsetTop + v.height + 1;
+  });
+  assert.deepEqual(await page.locator('#hits mark').allTextContents(), ['한글']);
+  await page.setViewportSize(initialSize);
+  const examples = page.locator('#search-examples');
+  await examples.locator('summary').tap();
+  await examples.locator('[data-value="gksrmf"]').tap();
+  assert.equal((await state())[0], 'gksrmf');
+  await page.locator('#advanced summary').tap();
+  await page.locator('[data-option="typo"]').uncheck();
+  await q.tap();
+  await q.fill('한글 교실');
+  assert.ok(await rowDepth() <= 230);
+  assert.equal(await page.locator('[data-option="typo"]').isChecked(), false, 'collapsing keeps settings');
+  assert.ok(await examples.locator('summary').isVisible());
+  // Layout correction reads key case (Rk is 까, rk is 가), so phones must not capitalize or correct keys.
+  for (const id of ['q', 'keys']) {
+    for (const name of ['autocapitalize', 'autocorrect']) {
+      assert.equal(await page.locator('#' + id).getAttribute(name), 'off', id + ' ' + name);
+    }
+  }
+  // Some mobile IMEs report isComposing false between compositionstart and compositionend.
+  const long = '가'.repeat(120) + 'ㅎ';
+  await q.evaluate((i, value) => {
+    i.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    i.value = value;
+    i.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: false, inputType: 'insertCompositionText' }));
+  }, long);
+  assert.equal((await state())[0], long, 'rewritten during composition');
+  await q.evaluate(i => i.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })));
+  assert.deepEqual(await state(), ['가'.repeat(120), 120, true]);
+  // Trimming after an edit in the middle keeps the caret and focus there.
+  await q.evaluate(i => i.setSelectionRange(1, 1));
+  await page.keyboard.insertText('나');
+  assert.deepEqual(await state(), ['가나' + '가'.repeat(118), 2, true]);
+  // A keyboard that disappears without compositionend must not leave limits disabled.
+  await q.evaluate((i, value) => {
+    i.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    i.value = value;
+    i.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+    i.blur();
+  }, long);
+  assert.deepEqual(await state(), ['가'.repeat(120), 120, false]);
+  await q.focus();
+  await page.keyboard.insertText('마');
+  assert.deepEqual(await state(), ['가'.repeat(120), 120, true]);
+  // Deletion, spaces and continued typing go through untouched.
+  await q.fill('');
+  await page.keyboard.insertText('서울');
+  await page.keyboard.insertText(' ');
+  await page.keyboard.insertText('역');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText('역');
+  assert.deepEqual(await state(), ['서울 역', 4, true]);
+  assert.deepEqual(await page.locator('#hits mark').allTextContents(), ['서울역']);
+  await context.close();
+  console.log(browserType.name() + ' touch emulation OK | composition, limit, caret, keyboard hints');
 }
 
 async function retryOnce(browser, url) {
@@ -274,6 +406,7 @@ try {
   const url = live ? 'https://1uv0cean.github.io' + base : 'http://127.0.0.1:' + server.address().port + base;
   browser = await browserType.launch({ executablePath: process.env.BROWSER_EXECUTABLE || undefined });
   await check(browser, url);
+  await mobile(browser, url);
   if (!live) await retryOnce(browser, url);
 } finally {
   await browser?.close();

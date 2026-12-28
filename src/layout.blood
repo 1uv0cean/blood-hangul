@@ -1,0 +1,131 @@
+// Ambiguous two-set input, checked only when preparing a SmartQuery.
+namespace hangul
+
+// Selected common English words and search terms that can collide with Korean input.
+// A spelling heuristic would also reject eorn (대구) and sork (내가). Keep this sorted.
+// Direct from_keys and to_keys conversions do not use this table.
+priv const LAYOUT_WORDS: [str; 227] = [
+    "act", "add", "ah", "ai", "air", "also", "am", "an", "and", "are",
+    "audi", "auto", "car", "cat", "chair", "chance", "change", "chat", "check", "chef",
+    "city", "clean", "cm", "coal", "coat", "code", "coral", "cord", "core", "cork",
+    "corn", "cost", "cozy", "cure", "cut", "cute", "did", "die", "diet", "dirt",
+    "dish", "dive", "do", "doc", "dock", "docs", "doctor", "does", "dog", "dose",
+    "down", "duck", "dusk", "dust", "duty", "eat", "ebay", "eh", "eight", "else",
+    "em", "end", "eu", "eye", "few", "field", "fight", "fire", "firm", "fish",
+    "fist", "five", "fix", "flag", "flat", "foam", "focus", "for", "ford", "fork",
+    "form", "fort", "fuel", "gb", "get", "gif", "gift", "girl", "girls", "git",
+    "gitlab", "give", "glad", "go", "goal", "goat", "god", "goes", "got", "gps",
+    "qled", "queen", "red", "rice", "rich", "ride", "right", "rise", "risk", "road",
+    "roar", "rock", "rod", "rode", "roe", "rose", "rot", "row", "rude", "rural",
+    "rush", "rust", "see", "set", "shake", "shape", "sharp", "she", "shelf", "shock",
+    "shoe", "shoes", "short", "shot", "show", "sick", "side", "sigh", "sight", "sign",
+    "sir", "sit", "site", "six", "size", "slack", "slam", "slap", "sleep", "snack",
+    "snap", "so", "soak", "soap", "sock", "socks", "soda", "sofa", "soft", "sorry",
+    "sort", "sos", "speak", "special", "spend", "such", "sure", "tb", "than", "that",
+    "the", "their", "them", "theme", "then", "they", "those", "throw", "tide", "tidy",
+    "tie", "tight", "tire", "title", "to", "toad", "today", "tofu", "torn", "total",
+    "toto", "town", "turn", "via", "video", "view", "visa", "visit", "vital", "vote",
+    "war", "what", "wheel", "when", "who", "whose", "wide", "wife", "wifi", "wire",
+    "wise", "wish", "with", "word", "wore", "work", "workday", "worker", "works", "world",
+    "worm", "worn", "worry", "worth", "wow", "xls", "xml"
+]
+
+// The query token is an ASCII letter run. Compare without allocating lowercase strings.
+priv fn compare_word(word: str, lower: str) -> i32 {
+    let raw: [u8] = word
+    let key: [u8] = lower
+    for i in 0u64..std.num.min(raw.len(), key.len()) {
+        let c = raw[i]
+        if c >= 65 && c <= 90 { c += 32 }
+        if c < key[i] { return -1 }
+        if c > key[i] { return 1 }
+    }
+    if raw.len() < key.len() { return -1 }
+    if raw.len() > key.len() { return 1 }
+    0
+}
+
+priv fn listed_english(word: str) -> bool {
+    // Preserve lowercase sk (나), cj (처), dl (이) and sns (눈).
+    if word == "SNS" { return true }
+    if word.len() == 2 && (word == "CJ" || word == "DB" || word == "DL" || word == "GM" ||
+        word == "SH" || word == "SK" || word == "SM") { return true }
+    let lo: u64 = 0
+    let hi = LAYOUT_WORDS.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let order = compare_word(word, LAYOUT_WORDS[mid])
+        if order == 0 { return true }
+        if order < 0 { hi = mid } else { lo = mid + 1 }
+    }
+    false
+}
+
+// Whether some run of two or more ASCII letters is not a listed word. One such run is enough to
+// read the whole query as mistyped Korean. The scan never splits a UTF-8 scalar.
+priv fn may_be_korean(query: str) -> bool {
+    let bytes: [u8] = query
+    let start: u64 = 0
+    for i in 0u64..bytes.len() + 1 {
+        let c = if i < bytes.len() { bytes[i] } else { 32 }
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) { continue }
+        if i - start > 1 && !listed_english(query[start..i]) { return true }
+        start = i + 1
+    }
+    false
+}
+
+// Korean typed in full has no jamo left over, except a final consonant still being typed.
+priv fn plausible_korean(converted: str) -> bool {
+    let stray = false
+    for cp: u32 in converted.chars() {
+        if stray && !is_space(cp) { return false }
+        if cp >= 0x314f && cp <= 0x3163 { return false }
+        if cp >= 0x3131 && cp <= 0x314e { stray = true }
+    }
+    true
+}
+
+// Broken jamo sequences (ㅗ디ㅣㅐ) are good evidence of a wrong layout. A complete word
+// (재가 → work), a final consonant still being typed, or short initials are ambiguous.
+// For these require a likely English token and both boundaries in the source text.
+priv fn latin_layout(units: Vec<u32>, query: str, options: SearchOptions) -> Option<SmartPattern> {
+    let consonants: u64 = 0
+    let syllables: u64 = 0
+    let strong = for cp in units {
+        if is_space(cp) { continue }
+        if (cp >= 0x314f && cp <= 0x3163) || (cp >= 0x1161 && cp <= 0x1175) {
+            break true
+        }
+        if cp >= WILDCARD || (cp >= 0x3131 && cp <= 0x314e) || (cp >= 0x11a8 && cp <= 0x11c2) {
+            consonants += 1
+        } else if is_syllable(cp) {
+            if consonants > 0 { break true }
+            syllables += 1
+        }
+    } else { false }
+    if !strong && syllables < 2 && consonants == 0 { return .None }
+    let latin = to_keys(query)
+    if latin.len() < 3 || !all_ascii(latin) { return .None }
+    if strong || consonants >= 4 || (syllables > 0 && consonants >= 2) {
+        return .Some(smart_pattern(latin, options))
+    }
+
+    // A lone syllable or a run of arbitrary identifiers should not trigger this path.
+    let vowel = false
+    for cp: u32 in latin.chars() {
+        if cp < 97 || cp > 122 { return .None }
+        if cp == 97 || cp == 101 || cp == 105 || cp == 111 || cp == 117 || cp == 121 { vowel = true }
+    }
+    if !vowel || (syllables < 2 && !listed_english(latin)) { return .None }
+    let word = smart_pattern(latin, options)
+    word.whole_word = true
+    .Some(move word)
+}
+
+priv fn latin_boundary(text: str, at: u64) -> bool {
+    let bytes: [u8] = text
+    if at >= bytes.len() { return true }
+    let cp = bytes[at].to_u32()
+    cp != 95 && !is_ascii_alnum(cp)
+}

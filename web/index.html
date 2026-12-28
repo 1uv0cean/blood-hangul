@@ -23,9 +23,9 @@
 </head>
 <body>
 <header class="nav wrap">
-  <a class="release" href="https://github.com/1uv0cean/blood-hangul/releases/tag/v0.3.0">
+  <a class="release" href="https://github.com/1uv0cean/blood-hangul/releases/tag/v0.3.1">
     <svg aria-hidden="true" viewBox="0 0 40 16"><path d="M0 8h11l3-5 4 12 4-14 3 10 2-3h13"/></svg>
-    <span>v0.3.0</span><span class="build">Blood 0.0.25</span>
+    <span>v0.3.1</span><span class="build">Blood 0.0.25</span>
   </a>
   <nav aria-label="문서와 언어" data-i18n-label="navLabel">
     <a id="guide-link" href="https://github.com/1uv0cean/blood-hangul/blob/main/docs/USAGE.ko.md" data-i18n="guide">한국어 가이드</a>
@@ -75,32 +75,38 @@
           <button type="button" data-value="legacy" aria-pressed="false" data-i18n="legacy">기존 방식</button>
         </div>
         <label for="q" data-i18n="searchLabel">검색어</label>
-        <div class="query-box"><input type="search" id="q" class="big" value="ㅎㄱ" autocomplete="off" spellcheck="false" aria-describedby="q-help"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></div>
-        <p class="help" id="q-help">한그, gksrmf, 한굴을 차례로 검색해 보세요. 결과마다 일치한 이유가 표시됩니다. 최대 120자.</p>
-        <div class="chips" data-for="q">
-          <span data-i18n="examples">예제</span>
-          <button type="button" data-value="ㅎㄱ">ㅎㄱ</button>
-          <button type="button" data-value="한ㄱ">한ㄱ</button>
-          <button type="button" data-value="한그">한그</button>
-          <button type="button" data-value="한글">한글</button>
-          <button type="button" data-value="삭">삭</button>
-          <button type="button" data-value="성">성</button>
-          <button type="button" data-value="서울 역">서울 역</button>
-          <button type="button" data-value="gksrmf">gksrmf</button>
-          <button type="button" data-value="한굴">한굴</button>
-          <button type="button" data-value="ㄳ">ㄳ</button>
-          <button type="button" data-value="😀ㅅㅇ">😀ㅅㅇ</button>
+        <div class="query-box"><input type="search" id="q" class="big" value="ㅎㄱ" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="q-help"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></div>
+        <div class="search-tools">
+          <details id="search-examples" open>
+            <summary data-i18n="examples" hidden>예제</summary>
+            <p class="help" id="q-help">한그, gksrmf, 한굴을 차례로 검색해 보세요. 결과마다 일치한 이유가 표시됩니다. 최대 120자.</p>
+            <div class="chips" data-for="q">
+              <span data-i18n="examples">예제</span>
+              <button type="button" data-value="ㅎㄱ">ㅎㄱ</button>
+              <button type="button" data-value="한ㄱ">한ㄱ</button>
+              <button type="button" data-value="한그">한그</button>
+              <button type="button" data-value="한글">한글</button>
+              <button type="button" data-value="삭">삭</button>
+              <button type="button" data-value="성">성</button>
+              <button type="button" data-value="서울 역">서울 역</button>
+              <button type="button" data-value="gksrmf">gksrmf</button>
+              <button type="button" data-value="한굴">한굴</button>
+              <button type="button" data-value="ㄳ">ㄳ</button>
+              <button type="button" data-value="😀ㅅㅇ">😀ㅅㅇ</button>
+            </div>
+          </details>
+          <details id="advanced">
+            <summary data-i18n="advanced">고급 옵션</summary>
+            <div class="checks" role="group" aria-label="고급 옵션" data-i18n-label="advanced">
+              <label class="check"><input type="checkbox" data-option="composing" checked><span data-i18n="optComposing">입력 중인 글자</span></label>
+              <label class="check"><input type="checkbox" data-option="ignoreSpaces" checked><span data-i18n="optSpaces">띄어쓰기 무시</span></label>
+              <label class="check"><input type="checkbox" data-option="keyboard" checked><span data-i18n="optKeyboard">한/영 자판</span></label>
+              <label class="check"><input type="checkbox" data-option="typo" checked><span data-i18n="optTypo">오타 1타</span></label>
+            </div>
+            <p class="help" data-i18n="layoutHint">go, work 같은 영어 단어만 입력하면 한글로 바꾸지 않습니다. go를 해로 바꾸려면 두벌식 탭을 이용하세요.</p>
+            <p class="help" data-i18n="typoLimit">한글 4~32타에서 한 타를 보정합니다. 자판을 바꿔 해석한 경우에는 5타부터 보정하며 앞뒤의 영문과 숫자는 그대로 일치해야 합니다.</p>
+          </details>
         </div>
-        <details id="advanced">
-          <summary data-i18n="advanced">고급 옵션</summary>
-          <div class="checks" role="group" aria-label="고급 옵션" data-i18n-label="advanced">
-            <label class="check"><input type="checkbox" data-option="composing" checked><span data-i18n="optComposing">입력 중인 글자</span></label>
-            <label class="check"><input type="checkbox" data-option="ignoreSpaces" checked><span data-i18n="optSpaces">띄어쓰기 무시</span></label>
-            <label class="check"><input type="checkbox" data-option="keyboard" checked><span data-i18n="optKeyboard">한/영 자판</span></label>
-            <label class="check"><input type="checkbox" data-option="typo" checked><span data-i18n="optTypo">오타 1타</span></label>
-          </div>
-          <p class="help" data-i18n="typoLimit">한글 4~32타에서 한 타를 보정합니다. 자판을 바꿔 해석한 경우에는 5타부터 보정하며 앞뒤의 영문과 숫자는 그대로 일치해야 합니다.</p>
-        </details>
         <button class="expand" type="button" id="expand-clusters" hidden></button>
         <p class="limit" id="rows-limit" role="status" hidden></p>
         <div class="result-head">
@@ -140,7 +146,7 @@
           <button type="button" data-value="to" aria-pressed="false" data-i18n="toKeys">한글 → 영문 키</button>
         </div>
         <label for="keys" data-i18n="keysLabel">입력</label>
-        <input id="keys" class="big" value="dkssud" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="keys-help">
+        <input id="keys" class="big" value="dkssud" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="keys-help">
         <p class="help" id="keys-help" data-i18n="keysHelp">실제 영어도 모두 한글로 바뀝니다. 앱에서는 자동 교정보다 제안으로 쓰세요. 최대 120자.</p>
         <div class="chips" id="key-examples">
           <span data-i18n="examples">예제</span>
@@ -195,7 +201,7 @@
       <label class="check" id="list-code-label"><input type="checkbox" id="list-code"><span data-i18n="listCode">목록 전체 코드 (top)</span></label>
       <p id="explain"></p>
       <div class="install">
-        <code id="install-cmd">blood pkg add github:1uv0cean/blood-hangul@v0.3.0 <span>--name hangul</span></code>
+        <code id="install-cmd">blood pkg add github:1uv0cean/blood-hangul@v0.3.1 <span>--name hangul</span></code>
         <button type="button" class="quiet" id="copy-install"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copyInstall">설치 명령 복사</span></button>
       </div>
       <p class="run" data-i18n="run">설치 후 앱의 main.blood에 코드를 붙여넣고 blood run을 실행하세요.</p>

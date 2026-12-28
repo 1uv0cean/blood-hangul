@@ -227,3 +227,79 @@ test "smart keyboard assumes caps lock for all capitals" {
     assert only(false, false, true, false, "한글", "GKSRMF")
     assert !only(true, true, false, true, "한글", "GKSRMF")
 }
+
+test "smart keyboard leaves listed English words alone" {
+    assert live("해 새 애", "go") == "<none>"
+    assert live("해 새 애", "to") == "<none>"
+    assert live("해 새 애", "do") == "<none>"
+    assert live("솓 재가", "the") == "<none>"
+    assert live("재가", "work") == "<none>"
+    let words = "work the do go to so my by no me some new day for from you first with home top job food red run buy bus box way dog Go GO The THE Work WORK WiFi iPhone SK CJ SM DB cm SNS GPS eh em"
+    for q in words.split(" ") { assert SmartQuery.new(q, SearchOptions.live()).layouts.is_empty() }
+    for q in ["the work", "go 해", "with 2 dog"] {
+        assert SmartQuery.new(q, SearchOptions.live()).layouts.is_empty()
+    }
+    // A stray jamo before the end of the conversion (ㄱ휴, 체ㅕ) is not Korean text.
+    for q in ["RGB", "CPU", "SKU", "DSLR", "qty"] { assert live("ㄱ휴 체ㅕ 나ㅕ ㅇ닉 ㅂ쇼", q) == "<none>" }
+}
+
+test "smart keyboard still corrects Korean typed in Latin" {
+    let pairs = [
+        ("rk", "가"), ("Rk", "까"), ("RK", "까"), ("sk", "나"), ("cj", "처"), ("eorn", "대구"), ("sork", "내가"),
+        ("dks", "안"), ("gks", "한"), ("sns", "눈"), ("gksr", "한글"), ("akdma", "마음"), ("gkq", "합"), ("tjdnf", "서울"),
+        ("dkssud", "안녕"), ("gkrry", "학교"), ("rkatk", "감사"), ("eogksalsrnr", "대한민국"), ("wkehdck", "자동차")
+    ]
+    for (keys, text) in pairs { assert live(text, keys) == "Keyboard:${text}" }
+    assert live("한글 해", "gksrmf go") == "Keyboard:한글 해"
+    assert live("갤럭시 케이스", "roffjrtl zpdltm") == "Keyboard:갤럭시 케이스"
+}
+
+test "smart keyboard finds over 99 percent of single syllables" {
+    let missed: u64 = 0
+    for cp: u32 in 0xac00u32..0xd7a4u32 {
+        let out = std.text.Builder.new()
+        let _ = out.push_scalar(cp)
+        let syllable = out.finish()
+        if SmartQuery.new(to_keys(syllable), SearchOptions.live()).find(syllable).is_none() { missed += 1 }
+    }
+    assert missed == 111
+    // Raw conversion does not depend on the list.
+    assert from_keys("go") == "해" && from_keys("work") == "재가" && to_keys("재가") == "work"
+}
+
+test "smart keyboard reverse checks ambiguous Latin word boundaries" {
+    assert live("say hello", "ㅗ디ㅣㅐ") == "Keyboard:hello"
+    assert live("unit test", "ㅅㄷㄴㅅ") == "Keyboard:test"
+    assert live("sm-g991n", "ㄴㅡ-ㅎ991ㅜ") == "Keyboard:sm-g991n"
+    // Never turn a single syllable into a Latin suggestion, even inside a larger word.
+    assert live("the work", "솓") == "<none>"
+    assert live("means", "문") == "<none>"
+    assert live("breakfast", "말") == "<none>"
+    assert live("what", "좀") == "<none>"
+    assert live("did", "양") == "<none>"
+    // When both readings are credible, require a complete ASCII token.
+    assert live("network worker re_work work2", "재가") == "<none>"
+    assert live("network 미팅 (work)", "재가") == "Keyboard:work"
+    assert live("ask me to work", decompose("재가", .Conjoining)) == "Keyboard:work"
+    assert live("ask me to w o r k", "재가") == "<none>"
+    assert live("gksrmf", "한글") == "<none>"
+    assert live("forget get", "ㅎㄷㅅ") == "Keyboard:get"
+    assert live("forget", "ㅎㄷㅅ") == "<none>"
+    assert live("test", "ㅅㄷㄴㅅ") == "Keyboard:test"
+    assert live("code", "챙ㄷ") == "Keyboard:code"
+    assert live("encode", "챙ㄷ") == "<none>"
+    assert live("hello", "ᅩ디ᅵᅢ") == "Keyboard:hello"
+    assert live(decompose("재가", .Conjoining), "재가") != "<none>"
+    assert live("gksr", "한ㄱ") == "<none>"
+    assert live("tdd", "ㅅㅇㅇ") == "<none>"
+    assert live("재가", "재가") == "Exact:재가"
+}
+
+test "smart keyboard collision table is sorted and searchable" {
+    for i in 0u64..LAYOUT_WORDS.len() {
+        let key = LAYOUT_WORDS[i]
+        if i > 0 { assert compare_word(LAYOUT_WORDS[i - 1], key) < 0 }
+        assert listed_english(key)
+        assert SmartQuery.new(key, SearchOptions.live()).layouts.is_empty()
+    }
+}

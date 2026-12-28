@@ -81,10 +81,54 @@ test('a final consonant may still move to the next syllable, for every syllable 
   }
 });
 
-test('raw two-set keys find all 11,172 syllables', () => {
+test('explicit conversion preserves all 11,172 syllables even when a spelling is ambiguous', () => {
   for (const s of syllables()) {
     const keys = L_KEYS[s.l] + V_KEYS[s.v] + T_KEYS[s.t];
-    assert.deepEqual(engine.smartFind(s.text, keys, only('keyboard')), { start: 0, end: 3, kind: 'keyboard' }, keys);
+    const converted = engine.fromKeys(keys);
+    assert.equal(converted, s.text, keys);
+    assert.deepEqual(engine.smartFind(s.text, converted, STRICT), { start: 0, end: 3, kind: 'exact' }, keys);
+  }
+});
+
+test('automatic layout only skips the expected ambiguous single-syllable spellings', () => {
+  // Public behavior, intentionally independent of the implementation's lookup table.
+  const ambiguous = new Set(('ah ai air am an and cm cut did die dirt do doc dog eh em end eu eye fix for fort ' +
+    'gb gif gift git go god got gps rod roe rot row she shoe short shot show sir sit six so sofa soft sort sos ' +
+    'tb the tie to via who wow xls xml').split(' '));
+  let skipped = 0;
+  for (const s of syllables()) {
+    const keys = L_KEYS[s.l] + V_KEYS[s.v] + T_KEYS[s.t];
+    const skip = ambiguous.has(keys.toLowerCase());
+    if (skip) skipped++;
+    const expected = skip ? null : { start: 0, end: 3, kind: 'keyboard' };
+    for (const flags of [LIVE, only('keyboard')]) {
+      assert.deepEqual(engine.smartFind(s.text, keys, flags), expected, keys);
+    }
+  }
+  assert.equal(skipped, 111);
+});
+
+test('preserve literal matches and deliberate layout switches while filtering collisions', () => {
+  for (const query of ['go', 'TO', 'Do', 'Work', 'THE', 'SK', 'SNS', 'em']) {
+    const converted = engine.fromKeys(query);
+    assert.equal(engine.smartFind(converted, query), null, query);
+    assert.deepEqual(engine.top([converted, query], query, LIVE, 2), [
+      { row: 1, start: 0, end: bytes(query), kind: 'exact' },
+    ]);
+  }
+  for (const [query, text] of [['eorn', '대구'], ['sork', '내가'], ['sns', '눈'], ['sk', '나'],
+    ['gksrmf go', '한글 해'], ['ㅗ디ㅣㅐ', 'hello'], ['재가', 'work']]) {
+    assert.deepEqual(engine.smartFind(text, query), { start: 0, end: bytes(text), kind: 'keyboard' }, query);
+    assert.equal(engine.smartFind(text, query, STRICT), null);
+  }
+  for (const [query, text] of [['문', 'means'], ['재가', 'network'], ['재가', 'work_1'], ['재가', 'work2'],
+    ['재가', 'w ork'], ['한글', 'gksrmf'], ['ㅎㄷㅅ', 'forget']]) {
+    assert.equal(engine.smartFind(text, query), null, query);
+  }
+  const prefix = '😄 network (';
+  for (const query of ['재가', '재가'.normalize('NFD')]) {
+    assert.deepEqual(engine.smartFind(prefix + 'work)', query),
+      { start: bytes(prefix), end: bytes(prefix + 'work'), kind: 'keyboard' });
   }
 });
 

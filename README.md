@@ -23,7 +23,7 @@ Try `한그` while the last syllable is still being composed, `gksrmf` with the 
 In a Blood 0.0.25 project, run
 
 ```sh
-blood pkg add github:1uv0cean/blood-hangul@v0.3.0 --name hangul
+blood pkg add github:1uv0cean/blood-hangul@v0.3.1 --name hangul
 ```
 
 Starting from scratch? Run `blood new my_app` and `cd my_app` first. Keep `package.lock` with your app. See [toolchain setup](CONTRIBUTING.md#toolchain) for local installs.
@@ -50,6 +50,8 @@ pub fn main() {
 ```
 
 `result.row` is the original zero-based row number. `hit.start` and `hit.end` are UTF-8 byte offsets, with the end excluded. If a title contains `한` stored as three jamo instead of a single `한`, the same query finds it and the slice retains the original bytes.
+
+Try `go` on a bilingual list. It finds the literal English word and skips `해`. Type `gksrmf` to recover `한글`. If the user explicitly asks to switch layouts, `hangul.from_keys("go")` still returns `해`. [How the layout filter works](docs/API.md#keyboard-layout-suggestions) · [Measured trade-offs](bench/README.md#keyboard-layout-accuracy)
 
 Read `hit.kind` before displaying a suggestion. A layout or typo match is a candidate, so keep the user's input intact. The [search options](docs/API.md#ranked-search) let you enable each behavior independently.
 
@@ -85,7 +87,7 @@ Read `hit.kind` before displaying a suggestion. A layout or typo match is a cand
 
 ## Performance on a million labels
 
-These are median times for the best ten results with all four search options enabled. The two paths return identical row numbers, reasons and source ranges.
+These are v0.3.0 median times for the best ten results with all four search options enabled. The two paths return identical row numbers, reasons and source ranges.
 
 | Query | Prepared `SmartQuery` | Reused `SmartIndex` |
 | --- | ---: | ---: |
@@ -101,4 +103,4 @@ The [reference tests](src/oracle_tests.blood) cover **11,172 modern Hangul sylla
 
 This is an independent community library for [Blood](https://blood-lang.org/). The droplet with ㅎ and the lettering are original artwork for this project.
 
-[How to run the tests](CONTRIBUTING.md) · [Timing and allocation data](bench/README.md) · [Report an issue](https://github.com/1uv0cean/blood-hangul/issues/new) · [MIT license](LICENSE)
+[How to run the tests](CONTRIBUTING.md) · [Mobile keyboard tests](web/tests/mobile/README.md) · [Timing and allocation data](bench/README.md) · [Report an issue](https://github.com/1uv0cean/blood-hangul/issues/new) · [MIT license](LICENSE)

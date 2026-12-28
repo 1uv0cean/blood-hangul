@@ -41,7 +41,8 @@ priv struct SmartPattern {
     expanded: Vec<u32>,
     // Two-set keys of the last `tight` unit; empty when it is not Hangul.
     last: Vec<u8>,
-    has_initial: bool
+    has_initial: bool,
+    whole_word: bool
 }
 
 /// A query prepared once and reused across rows.
@@ -105,7 +106,7 @@ priv fn smart_pattern(query: str, options: SearchOptions) -> SmartPattern {
     if options.composing && !tight.is_empty() { push_keys_of(mut last, tight[tight.len() - 1]) }
     SmartPattern {
         units: move units, tight: move tight, expanded: move expanded,
-        last: move last, has_initial: has_initial
+        last: move last, has_initial: has_initial, whole_word: false
     }
 }
 
@@ -230,8 +231,12 @@ priv fn find_pattern(
     while start < text.len() {
         let first = search_unit(text, start)
         if match_at(text, first, p.units, false, false) is .Some(end) {
-            return .Some(SearchHit { start: start, end: end, kind: .Exact })
+            if !p.whole_word || ((start == 0 || latin_boundary(text, start - 1)) && latin_boundary(text, end)) {
+                return .Some(SearchHit { start: start, end: end, kind: .Exact })
+            }
         }
+        // An ambiguous reverse layout is literal, with no composition or spacing retries.
+        if p.whole_word { start = first.end; continue }
         if bound > 1 && p.has_initial {
             if match_at(text, first, p.units, true, false) is .Some(end) {
                 best = .Some(SearchHit { start: start, end: end, kind: .Initial })
@@ -434,6 +439,10 @@ priv fn all_ascii(text: str) -> bool {
 /// SearchQuery. Keystroke typo matching covers 4 to 32 two-set keys of Hangul, optionally between
 /// ASCII letters and digits that must match exactly, or 5 to 32 keys converted from the other
 /// keyboard layout.
+///
+/// Layout correction is conservative. Latin is read as Korean unless every word in it is a listed
+/// English word or an uncombined jamo would interrupt the result. Ambiguous reverse conversions
+/// need a whole Latin word. Use from_keys or to_keys for an explicit conversion.
 pub fn SmartQuery.new(query: str, options: SearchOptions) -> SmartQuery {
     let typed = smart_pattern(query, options)
     let layouts: Vec<SmartPattern> = []
@@ -451,37 +460,38 @@ pub fn SmartQuery.new(query: str, options: SearchOptions) -> SmartQuery {
     }
     if options.keyboard {
         // Korean typed with the Latin layout. ASCII-free queries come back unchanged.
-        let hangul_typed = from_keys(query)
-        if hangul_typed != query {
-            let other = smart_pattern(hangul_typed, options)
-            let syllable = false
-            let complete = true
-            for unit in other.tight {
-                if is_syllable(unit) { syllable = true } else { complete = false }
-            }
-            // Lone jamo only (a, gr, xyz) is more likely Latin text than mistyped Korean.
-            if syllable {
-                // Only a conversion into complete syllables is plausible enough to also correct.
-                if options.typo && typo_keys.is_empty() && complete {
-                    typo_units = typo_pattern(other.tight, mut typo_keys)
-                    if typo_keys.len() < TYPO_MIN_LAYOUT_KEYS { typo_keys.clear() }
-                }
-                layouts.push(move other)
-            }
-        }
-        if without_caps_lock(query) is .Some(lower) {
-            let unlocked = from_keys(lower)
-            if unlocked != hangul_typed {
-                let other = smart_pattern(unlocked, options)
+        if may_be_korean(query) {
+            let hangul_typed = from_keys(query)
+            if hangul_typed != query && plausible_korean(hangul_typed) {
+                let other = smart_pattern(hangul_typed, options)
                 let syllable = false
-                for unit in other.tight { if is_syllable(unit) { syllable = true } }
-                if syllable { layouts.push(move other) }
+                let complete = true
+                for unit in other.tight {
+                    if is_syllable(unit) { syllable = true } else { complete = false }
+                }
+                // Lone jamo only (a, gr, xyz) is more likely Latin text than mistyped Korean.
+                if syllable {
+                    // Only a conversion into complete syllables is plausible enough to also correct.
+                    if options.typo && typo_keys.is_empty() && complete {
+                        typo_units = typo_pattern(other.tight, mut typo_keys)
+                        if typo_keys.len() < TYPO_MIN_LAYOUT_KEYS { typo_keys.clear() }
+                    }
+                    layouts.push(move other)
+                }
+            }
+            if without_caps_lock(query) is .Some(lower) {
+                let unlocked = from_keys(lower)
+                if unlocked != hangul_typed && plausible_korean(unlocked) {
+                    let other = smart_pattern(unlocked, options)
+                    let syllable = false
+                    for unit in other.tight { if is_syllable(unit) { syllable = true } }
+                    if syllable { layouts.push(move other) }
+                }
             }
         }
         // Latin typed with the Korean layout (ㅗ디ㅣㅐ → hello).
-        if !all_ascii(query) {
-            let latin = to_keys(query)
-            if latin.len() >= 3 && all_ascii(latin) { layouts.push(smart_pattern(latin, options)) }
+        if latin_layout(typed.units, query, options) is .Some(latin) {
+            layouts.push(move latin)
         }
     }
     SmartQuery {

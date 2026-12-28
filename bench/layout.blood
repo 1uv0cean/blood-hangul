@@ -1,0 +1,30 @@
+namespace hangul_bench
+
+// Include query preparation in the timed loop. A one-row search keeps each result observable.
+pub fn bench_layout_blocks(mut b: std.perf.Bencher) -> u64 {
+    let words = ["go", "WORK", "City", "SNS", "view", "the", "So", "dog"]
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = ((i + 1) % 8).black_box()
+        let q = hangul.SmartQuery.new(words[i], hangul.SearchOptions.live())
+        if q.find("go WORK City SNS view the So dog") is .Some(hit) {
+            sum = sum.wrapping_add(hit.end.black_box())
+        }
+    }
+    sum
+}
+
+pub fn bench_layout_recovery(mut b: std.perf.Bencher) -> u64 {
+    let words = ["gksrmf", "eorn", "sork", "tjdnf", "dks", "sk", "gks", "rk"]
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = ((i + 1) % 8).black_box()
+        let q = hangul.SmartQuery.new(words[i], hangul.SearchOptions.live())
+        if q.find("한글 대구 내가 서울 안 나 한 가") is .Some(hit) {
+            sum = sum.wrapping_add(hit.end.black_box())
+        }
+    }
+    sum
+}

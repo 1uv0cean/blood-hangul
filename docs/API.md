@@ -51,13 +51,21 @@ Each match reports one `MatchKind`. The table follows the preference order. All 
 
 - `composing` accepts a two-set key prefix in the last syllable. A consonant may move from a final to the next initial. For example, `성` can find `서울` and `닭` can find `달기`. A literal `성` or `닭` still ranks higher. This mode also tries merged initials such as `ㄳ` as `ㄱㅅ`. Turn it off when the input has been committed and partial matches would be surprising.
 - `ignore_spaces` allows gaps on either side of the comparison, including tabs, line breaks and the ideographic space U+3000. A whitespace-only query has no results in this mode. Punctuation and emoji remain boundaries.
-- `keyboard` can recover `gksrmf` → `한글` and `ㅗ디ㅣㅐ` → `hello`. A Korean suggestion requires at least one complete syllable. For ASCII input with at least three uppercase letters and no lowercase letters, it also tries Caps Lock off. Thus `GKSRMF` can match both `한끌` and `한글`. The reverse direction requires at least three ASCII bytes. Literal matching stays case-sensitive. Real English words can also be valid key sequences, such as `go` → `해`. Turn this option off for identifiers.
+- `keyboard` can recover `gksrmf` → `한글` and `ㅗ디ㅣㅐ` → `hello`. [Layout suggestions](#keyboard-layout-suggestions) filter ambiguous input. Turn the option off for identifiers. Literal matching stays case-sensitive.
 - `typo` accepts one missing, extra or substituted key or one swap of adjacent keys. The Korean part must contain a syllable and **4 to 32 two-set keystrokes**. A query of several Hangul units cannot collapse to a single unit, so `나라` will not suggest `날`. A query converted by the keyboard option needs 5 to 32 keys forming complete syllables. The extra Caps Lock interpretation is not corrected again.
 - The typo matcher can preserve ASCII letters and digits at either end. For example, `갤럭씨 S24` can match `갤럭시 S24`, but cannot change `24` to `25`. This is still a substring search, so `S2` can match the beginning of `S24`. Letters, digits or punctuation *inside* the Korean part disable typo correction. Other search modes still work.
 
 When more than one option could explain a match, the highest-ranked applicable reason wins. Turning off one option can still leave a candidate that qualifies under another. To test one behavior in isolation, enable only that option on `strict()`.
 
 Use corrections as suggestions. For an existing lookup that must compare complete syllables exactly, continue using `SearchQuery` or `find_match`. For many repeated initials-only queries over a static list, use [InitialIndex](#choosing-an-index).
+
+### Keyboard layout suggestions
+
+Layout correction is optional. It prepares extra candidates once per query. An exact match still outranks every correction, and the result always points into the original text.
+
+- **English keys to Korean**. A run of at least two ASCII letters must fall outside the [small list of common collisions](../src/layout.blood). Most entries ignore case. Some abbreviations, such as `SK` and `SNS`, only block capitals so `sk` and `sns` can find `나` and `눈`. An unlisted run allows the whole input to be tried, so `go` alone stays English while `gksrmf go` can find `한글 해`. The conversion needs a complete syllable. A single trailing consonant can be in progress, but a stray compatibility jamo in the middle disqualifies the reading. For ASCII input with at least three capitals and no lowercase letters, the search also tries Caps Lock off. `GKSRMF` can match `한끌` and `한글`.
+- **Korean keys to English**. The result needs at least three ASCII bytes. A lone syllable such as `문` cannot trigger a match in `means`. A sequence with clear signs of the wrong layout, such as `ㅗ디ㅣㅐ`, allows a substring match. Ambiguous readings require a lowercase Latin token containing a vowel (including y). Short forms with fewer than two syllables must also be listed. For these readings, letters, digits and underscores cannot touch either side, and spaces cannot be skipped. So `재가` can suggest `work` in `(work)`, but skips `network` and `work_1`.
+- **Explicit conversion**. `from_keys("go")` produces `해` even though live search protects `go`. Use `from_keys` or `to_keys` when the user requests conversion, then search for the result. Other ambiguous spellings can still be misclassified. See the [reproducible comparison](../bench/README.md#keyboard-layout-accuracy).
 
 ## Highlighting and mixed search
 

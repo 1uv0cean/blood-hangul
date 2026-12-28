@@ -19,6 +19,7 @@ const EN = {
   searchMode: 'Search mode', smart: 'Smart search', legacy: 'Classic',
   advanced: 'Advanced options', optComposing: 'Half-typed syllables', optSpaces: 'Ignore spaces',
   optKeyboard: 'Korean/English layout', optTypo: 'One-key typo',
+  layoutHint: 'Smart search keeps common English queries such as go and work in English. To convert go to 해, use the Keyboard tab.',
   typoLimit: 'One edit is allowed in 4–32 Korean keystrokes, or 5–32 after a layout correction. Letters and digits around the Korean text must match.',
   listCode: 'Code for the whole list (top)',
   examples: 'Examples', copyResult: 'Copy result', editRows: 'Edit the searched text',
@@ -424,16 +425,65 @@ function boot() {
     const next = clamp(input.value, cap);
     maxTyped.set(input, Math.max(LIMIT, [...next].length));
     if (next === input.value) return;
+    const caret = input.selectionStart;
     input.value = next;
+    // Assigning a value moves the caret to the end. Only restore it for the focused field: iOS focuses on selection.
+    if (document.activeElement === input) input.setSelectionRange(Math.min(caret, next.length), Math.min(caret, next.length));
     toast(t().cut(cap));
   }
+  // A phone keyboard can cover the results even though the browser kept the field in view.
+  // WKWebView may count the space behind the keyboard as visible. Align the first edit once,
+  // then only adjust when a resize hides a result. Leave subsequent manual scrolling alone.
+  const query = $('q');
+  const viewport = window.visualViewport;
+  const phone = matchMedia('(pointer: coarse) and (max-width: 610px)');
+  const examples = $('search-examples');
+  const showExamples = examples.querySelector('summary');
+  phone.addEventListener('change', () => {
+    if (!phone.matches) {
+      examples.open = true;
+      showExamples.hidden = true;
+    }
+  });
+  function revealFirstHit(first = false) {
+    if (!viewport || Math.abs(viewport.scale - 1) > 0.01 || document.activeElement !== query ||
+        !phone.matches) return;
+    requestAnimationFrame(() => {
+      const result = $('hits').firstElementChild;
+      if (document.activeElement !== query) return;
+      const top = query.getBoundingClientRect().top - viewport.offsetTop;
+      if (top > 8 && (first || (result && result.getBoundingClientRect().bottom > viewport.offsetTop + viewport.height))) {
+        window.scrollBy(0, top - 8);
+      }
+    });
+  }
+  let firstEdit = false;
+  query.addEventListener('focus', () => { firstEdit = true; });
+  query.addEventListener('input', () => {
+    if (!firstEdit) return;
+    firstEdit = false;
+    if (!phone.matches) return;
+    // iOS can recenter the field after a scroll. Keep both groups accessible in one row.
+    showExamples.hidden = false;
+    examples.open = false;
+    $('advanced').open = false;
+    revealFirstHit(true);
+  });
+  viewport?.addEventListener('resize', () => revealFirstHit());
+
   for (const box of all('input[type=checkbox]')) box.addEventListener('change', render);
   for (const input of all('input:not([type=checkbox])')) {
+    // Some mobile IMEs report isComposing false mid-composition, so track the composition events too.
+    let composing = false;
+    input.addEventListener('compositionstart', () => { composing = true; });
     input.addEventListener('input', event => {
-      if (!event.isComposing) enforceLimit(input);
+      if (!composing && !event.isComposing) enforceLimit(input);
       render();
     });
-    input.addEventListener('compositionend', () => { enforceLimit(input); render(); });
+    const finish = () => { composing = false; enforceLimit(input); render(); };
+    input.addEventListener('compositionend', finish);
+    // A cancelled keyboard session can end with blur and no final composition event.
+    input.addEventListener('blur', () => { if (composing || input.value !== read(input.id)) finish(); });
   }
   $('expand-clusters').addEventListener('click', () => {
     const expanded = engine.expandInitialClusters(read('q'));
