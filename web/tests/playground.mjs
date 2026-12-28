@@ -287,6 +287,23 @@ async function mobile(browser, url) {
   await q.tap();
   // The keyboard can leave very little space above it. Check focus and the first result together.
   const initialSize = page.viewportSize();
+  // A keyboard can overlay a WKWebView without reducing visualViewport.height.
+  // Reproduce a partly scrolled view and a keyboard/accessory starting 420 CSS px down.
+  await page.setViewportSize({ width: 402, height: 750 });
+  await q.evaluate(i => window.scrollBy(0, i.getBoundingClientRect().top - 175));
+  await q.fill('한글 교실');
+  await page.waitForFunction(() => {
+    const input = document.querySelector('#q');
+    const hit = document.querySelector('#hits li');
+    return document.activeElement === input && input.getBoundingClientRect().top >= -1 &&
+      hit && hit.getBoundingClientRect().bottom <= 420;
+  }, undefined, { timeout: 3000 });
+  // Once positioned, do not fight the person scrolling back to see options while typing.
+  await q.evaluate(i => window.scrollBy(0, i.getBoundingClientRect().top - 90));
+  const manualTop = await q.evaluate(i => i.getBoundingClientRect().top);
+  await q.fill('한글');
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.ok(Math.abs(await q.evaluate(i => i.getBoundingClientRect().top) - manualTop) < 2);
   await page.setViewportSize({ width: 320, height: 360 });
   await q.fill('한그');
   await page.waitForFunction(() => {

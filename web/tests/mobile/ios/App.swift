@@ -26,6 +26,8 @@ final class App: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
             const state = JSON.stringify({
               query: field.value, mark: row?.querySelector('mark')?.textContent.trim() || '',
               focus: field === document.activeElement, inputs, starts, ends, onScreen,
+              resultDepth: first ? (first.getBoundingClientRect().bottom -
+                field.getBoundingClientRect().top) * v.scale : 0,
               version: document.querySelector('.release span')?.textContent
             })
             if (state !== previous) window.webkit.messageHandlers.observation.postMessage(state)
@@ -41,7 +43,8 @@ final class App: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
         let controller = UIViewController()
         controller.view.backgroundColor = .white
         report.accessibilityIdentifier = "observation"
-        report.text = "Waiting for the playground"
+        report.text = "Korean two-set   ·   iOS " + UIDevice.current.systemVersion + "   ·   WKWebView"
+        report.textAlignment = .center
         report.isAccessibilityElement = true
         report.font = .systemFont(ofSize: 10)
         let bounds = controller.view.safeAreaLayoutGuide
@@ -70,7 +73,6 @@ final class App: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let state = message.body as? String else { return }
-        report.text = state
         report.accessibilityLabel = state
     }
 }

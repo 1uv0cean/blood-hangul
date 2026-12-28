@@ -432,18 +432,18 @@ function boot() {
     toast(t().cut(cap));
   }
   // A phone keyboard can cover the results even though the browser kept the field in view.
-  // Adjust once on the first edit and as the visible viewport shrinks. Leave manual scrolling alone.
+  // WKWebView may count the space behind the keyboard as visible. Align the first edit once,
+  // then only adjust when a resize hides a result. Leave subsequent manual scrolling alone.
   const query = $('q');
   const viewport = window.visualViewport;
-  function revealFirstHit() {
-    if (!viewport || viewport.scale !== 1 || document.activeElement !== query ||
+  function revealFirstHit(first = false) {
+    if (!viewport || Math.abs(viewport.scale - 1) > 0.01 || document.activeElement !== query ||
         !matchMedia('(pointer: coarse) and (max-width: 610px)').matches) return;
     requestAnimationFrame(() => {
       const result = $('hits').firstElementChild;
-      if (!result || document.activeElement !== query) return;
+      if (document.activeElement !== query) return;
       const top = query.getBoundingClientRect().top - viewport.offsetTop;
-      const bottom = result.getBoundingClientRect().bottom - viewport.offsetTop;
-      if (top > 8 && bottom > viewport.height) {
+      if (top > 8 && (first || (result && result.getBoundingClientRect().bottom > viewport.offsetTop + viewport.height))) {
         window.scrollBy(0, top - 8);
       }
     });
@@ -451,10 +451,10 @@ function boot() {
   let firstEdit = false;
   query.addEventListener('focus', () => { firstEdit = true; });
   query.addEventListener('input', () => {
-    if (firstEdit) revealFirstHit();
+    if (firstEdit) revealFirstHit(true);
     firstEdit = false;
   });
-  viewport?.addEventListener('resize', revealFirstHit);
+  viewport?.addEventListener('resize', () => revealFirstHit());
 
   for (const box of all('input[type=checkbox]')) box.addEventListener('change', render);
   for (const input of all('input:not([type=checkbox])')) {

@@ -6,10 +6,11 @@ final class KeyboardTests: XCTestCase {
         let query, mark, version: String
         let inputs, starts, ends: Int
         let focus, onScreen: Bool
+        let resultDepth: Double
     }
 
     // Read through accessibility so the test never writes the DOM or synthesizes composition events.
-    func waitFor(_ values: [String], mark: String? = nil, after: Int = -1,
+    func waitFor(_ values: [String], mark: String? = nil, focused: Bool? = nil, after: Int = -1,
                  timeout: TimeInterval = 5) throws -> Observation {
         let report = app.staticTexts["observation"]
         let end = Date().addingTimeInterval(timeout)
@@ -18,7 +19,8 @@ final class KeyboardTests: XCTestCase {
             if report.exists {
                 last = report.label
                 if let seen = try? JSONDecoder().decode(Observation.self, from: Data(last.utf8)),
-                   values.contains(seen.query), seen.inputs > after, mark == nil || seen.mark == mark {
+                   values.contains(seen.query), seen.inputs > after, focused == nil || seen.focus == focused,
+                   mark == nil || seen.mark == mark {
                     print("Observed", last)
                     return seen
                 }
@@ -37,7 +39,7 @@ final class KeyboardTests: XCTestCase {
     func testKoreanTwoSet() throws {
         continueAfterFailure = false
         addTeardownBlock {
-            if self.testRun?.hasSucceeded != true {
+            if self.testRun?.failureCount != 0 {
                 try self.save("ios-final")
                 print(self.app.keyboards.debugDescription.prefix(5000))
             }
@@ -49,10 +51,20 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(seen.version, "__EXPECTED_VERSION__")
         let field = app.webViews.searchFields.firstMatch
         let control = field.waitForExistence(timeout: 4) ? field : app.webViews.textFields.firstMatch
-        XCTAssertTrue(control.exists, String(app.debugDescription.prefix(3000)))
-        control.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
         let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        // Wait for the first web view paint on a cold Simulator. A tap during startup can
+        // miss the field. Never retry after the keyboard opens or after entering text.
+        XCTAssertTrue(control.waitForExistence(timeout: 10))
+        for _ in 0..<3 {
+            control.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+            if keyboard.waitForExistence(timeout: 12) { break }
+            if try waitFor(["ㅎㄱ"]).focus {
+                XCTAssertTrue(keyboard.waitForExistence(timeout: 30))
+                break
+            }
+        }
+        XCTAssertTrue(keyboard.exists)
+        seen = try waitFor(["ㅎㄱ"], mark: "한글", focused: true)
         let keys = keyboard.keys
         let delete = keys["delete"]
         // The first-run QuickPath tip can cover the keyboard while all the
@@ -110,8 +122,20 @@ final class KeyboardTests: XCTestCase {
         try enter("ㅅ", "한글 굣", "한글 교실")
         try enter("ㅣ", "한글 교시", "한글 교실")
         try enter("ㄹ", "한글 교실", "한글 교실")
+        // WebKit can expose the new value before the simulator has painted the new frame.
+        Thread.sleep(forTimeInterval: 2)
+        seen = try waitFor(["한글 교실"], mark: "한글 교실")
         try save("ios-phrase")
-        XCTAssertTrue(seen.onScreen, "Keyboard obscured the query or first result")
+        XCTAssertTrue(seen.onScreen && seen.focus)
+        // visualViewport sometimes counts the overlay as visible. Use UIKit coordinates too.
+        // Reserve 80 points above the keys for the accessory bar and its gap on these iPhones.
+        let fieldTop = Double(control.frame.minY)
+        let safeBottom = Double(keyboard.frame.minY) - 80
+        let resultBottom = fieldTop + seen.resultDepth
+        print("Keyboard geometry", fieldTop, resultBottom, safeBottom)
+        XCTAssertGreaterThan(seen.resultDepth, 0)
+        XCTAssertGreaterThanOrEqual(fieldTop, Double(app.webViews.firstMatch.frame.minY) - 1)
+        XCTAssertLessThanOrEqual(resultBottom, safeBottom, "First result under the keyboard toolbar")
         tapKey(space)
         seen = try waitFor(["한글 교실 "], mark: "한글 교실", after: seen.inputs)
         XCTAssertEqual(seen.starts, seen.ends)
