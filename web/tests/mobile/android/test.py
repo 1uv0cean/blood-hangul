@@ -11,9 +11,10 @@ OUT = os.environ['EVIDENCE']
 IME_PACKAGE = os.environ['IME_PACKAGE']
 assert re.fullmatch(r'emulator-55\d\d', SERIAL), SERIAL
 
-# Calibrate here after a real run: compare NN-*.png and keys.json.
+# Pixel 6 portrait with KeliBoard 5.1.0. Keep these offsets in dp, not screen pixels.
 # A key is (row 0-3, x as a fraction of the keyboard width).
 STRIP_DP = 40  # toolbar/suggestion strip above the four key rows
+BOTTOM_DP = 30  # space below the bottom row, before the Android navigation bar
 KEYS = {
     'ㄱ': (0, .35),   # ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ
     'ㄴ': (1, .20),   # ㅁㄴㅇㄹㅎㅗㅓㅏㅣ (half-key indent)
@@ -58,6 +59,8 @@ def wait(what, ready, seconds=15):
 def save(name):
     with open(f'{OUT}/{name}.png', 'wb') as f:
         subprocess.run(['adb', '-s', SERIAL, 'exec-out', 'screencap', '-p'], check=True, stdout=f, timeout=60)
+    if not name.startswith('00-'):
+        return
     remote = f'/sdcard/ui-{name}.xml'
     try:
         # --windows also lists the IME window where the image supports it.
@@ -68,7 +71,7 @@ def save(name):
 
 
 def frame(kind):
-    found = re.search(rf'type={kind} frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\] visible=true',
+    found = re.search(rf'type={kind} frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\][^\n]*? visible=true',
                       adb('shell', 'dumpsys', 'window'))
     return [int(n) for n in found.groups()] if found else None
 
@@ -80,7 +83,7 @@ def keyboard_points():
         bottom = nav[1]
     density = int(re.findall(r'density: (\d+)', adb('shell', 'wm', 'density'))[-1]) / 160
     first = top + STRIP_DP * density
-    height = (bottom - first) / 4
+    height = (bottom - BOTTOM_DP * density - first) / 4
     points = {key: (round(left + x * (right - left)), round(first + (row + .5) * height))
               for key, (row, x) in KEYS.items()}
     with open(f'{OUT}/keys.json', 'w', encoding='utf-8') as f:
@@ -145,7 +148,7 @@ def main():
     press(points, 'del', 'ㅎ', '한')
     press(points, 'del', '')
 
-    # The first real key also tells which layout is active.
+    # Verify the actual keyboard, including the language switch if needed.
     before = state()['trusted']
     tap(points['ㅎ'])
     typed = wait('first key', lambda: (p := state())['trusted'] > before and p['value'])
@@ -165,7 +168,7 @@ def main():
     page = press(points, 'ㄹ', '한글', '한글')
     ended = page['ended']
     page = press(points, 'space', '한글 ', '한글')
-    page = wait('composition committed', lambda: (p := state())['ended'] >= max(ended, 1) and p)
+    page = wait('composition committed', lambda: (p := state())['ended'] > ended and p)
     assert page['composing'] > 0, 'no composing input was seen: the text did not come from an IME composition'
     assert not page['untrusted'], page
     print(f'PASS: trusted={page["trusted"]} composing={page["composing"]} compositionend={page["ended"]}')
