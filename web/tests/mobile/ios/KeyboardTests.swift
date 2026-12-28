@@ -55,26 +55,33 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
         let keys = keyboard.keys
         let delete = keys["delete"]
-        if !delete.waitForExistence(timeout: 3) {
-            // A new Simulator can put the first-run QuickPath tip over the keys.
-            let next = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "계속"])).firstMatch
-            if next.waitForExistence(timeout: 3) {
-                next.tap()
-            } else if keyboard.keys.count == 0 {
-                try save("ios-tip")
-                keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)).tap()
-            }
+        // The first-run QuickPath tip can cover the keyboard while all the
+        // underlying keys still exist in the accessibility tree.
+        let next = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "계속"])).firstMatch
+        let hasTip = next.waitForExistence(timeout: 4)
+        if hasTip && next.isHittable {
+            next.tap()
+        } else {
+            // iPhone 16 portrait. The introductory button sits below the last key row.
+            // If no tip is present, this is the blank space below the space bar.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.947)).tap()
         }
-        XCTAssertTrue(delete.waitForExistence(timeout: 12), "No delete key after the keyboard opened")
+        XCTAssertTrue(delete.waitForExistence(timeout: 12))
+        XCTAssertTrue(keys["ㅎ"].waitForExistence(timeout: 8), "Korean two-set keyboard is unavailable")
         try save("ios-keyboard")
-        print("Keyboard layout", keyboard.debugDescription.prefix(5000))
-        for _ in 0..<2 { delete.tap() }
+        func tapKey(_ key: XCUIElement) {
+            let frame = key.frame
+            XCTAssertFalse(frame.isEmpty)
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        }
+        for _ in 0..<2 { tapKey(delete) }
         seen = try waitFor([""], after: seen.inputs)
 
         func enter(_ key: String, _ expected: String, _ mark: String) throws {
             let button = keys[key]
             XCTAssertTrue(button.exists, "Missing software key " + key)
-            button.tap()
+            tapKey(button)
             seen = try waitFor([expected], mark: mark, after: seen.inputs)
             XCTAssertTrue(seen.focus)
         }
@@ -85,7 +92,7 @@ final class KeyboardTests: XCTestCase {
         try enter("ㅡ", "한그", "한글")
         try enter("ㄹ", "한글", "한글")
         try save("ios-typed")
-        delete.tap()
+        tapKey(delete)
         seen = try waitFor(["한그", "한"], after: seen.inputs)
         if seen.query == "한" {
             try enter("ㄱ", "한ㄱ", "한글")
@@ -94,10 +101,18 @@ final class KeyboardTests: XCTestCase {
         try enter("ㄹ", "한글", "한글")
         let space = keys["space"]
         XCTAssertTrue(space.exists)
-        space.tap()
+        tapKey(space)
         seen = try waitFor(["한글 "], mark: "한글", after: seen.inputs)
-        XCTAssertEqual(seen.starts, seen.ends)
         try save("ios-committed")
+        try enter("ㄱ", "한글 ㄱ", "한글 교")
+        try enter("ㅛ", "한글 교", "한글 교")
+        try enter("ㅅ", "한글 굣", "한글 교실")
+        try enter("ㅣ", "한글 교시", "한글 교실")
+        try enter("ㄹ", "한글 교실", "한글 교실")
+        try save("ios-phrase")
+        tapKey(space)
+        seen = try waitFor(["한글 교실 "], mark: "한글 교실", after: seen.inputs)
+        XCTAssertEqual(seen.starts, seen.ends)
         print("Korean iOS keyboard passed on", seen.version)
     }
 }
