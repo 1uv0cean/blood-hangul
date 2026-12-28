@@ -10,9 +10,9 @@ pub enum Particle { Topic, Subject, Object, And, Direction }
 /// Inspects exactly the final scalar without trimming or skipping punctuation.
 /// Accepts modern syllables, compatibility vowels/consonants and conjoining V/T.
 pub fn ending(text: str) -> Ending {
-    let last: u32 = 0
     if text.len() == 0 { return .Unknown }
-    for cp: u32 in text.chars() { last = cp }
+    let at = text.floor_char_boundary(text.len() - 1)
+    let last: u32 = std.text.decode_char(text, at).c
     if split_syllable(last) is .Some(s) {
         if s.final == 0 { .Vowel } else if s.final == 8 { .Rieul } else { .Consonant }
     } else if (last >= 0x314f && last <= 0x3163) || (last >= 0x1161 && last <= 0x1175) {

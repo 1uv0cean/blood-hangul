@@ -1,0 +1,93 @@
+namespace hangul
+
+test "initial index empty rows and empty query" {
+    let empty = InitialIndex.new([])
+    assert empty.count("") == 0
+    assert empty.count("ㅎㅁ") == 0
+    assert empty.find_all("") == []
+    assert empty.find_all("대한민국") == []
+    let index = InitialIndex.new(["", "대한민국", "", "ㄷㅎㅁㄱ"])
+    let all: Vec<u64> = [0, 1, 2, 3]
+    assert index.count("") == 4
+    assert index.find_all("") == all
+    assert index.count("😀") == 0
+    assert index.find_all("😀") == []
+}
+
+test "initial index duplicates NFD and literal boundaries" {
+    let nfd = decompose("대한민국", .Conjoining)
+    let rows: Vec<str> = [
+        "대한민국", "대한민국", nfd,
+        "대하\u{11ab}민\u{1100}\u{116e}\u{11a8}!",
+        "대한 민국", "대한😀민국", "", "ㄷㅎㅁㄱ", "서울",
+        "ABC한글😀", "\u{1161}\u{11ab}한\u{11ab}", "x\u{0}한"
+    ]
+    let index = InitialIndex.new(rows)
+    let expected: Vec<u64> = [0, 1, 2, 3, 7]
+    assert index.find_all("ㅎㅁ") == expected
+    assert index.count("ㅎㅁ") == 5
+    assert index.find_all(decompose("한민", .Conjoining)) == expected
+    assert index.find_all("하\u{11ab}민") == expected
+    assert index.find_all("대한민국") == expected
+    assert index.find_all("ㄷㅁ") == []
+    assert index.find_all("ㅎ ㅁ") == [4u64]
+    assert index.find_all("ㅎ😀ㅁ") == [5u64]
+    assert index.find_all("ABCㅎㄱ😀") == [9u64]
+    assert index.find_all("abc") == []
+    assert index.find_all("\u{1161}\u{11ab}ㅎ\u{11ab}") == [10u64]
+    assert index.find_all("\u{0}ㅎ") == [11u64]
+}
+
+test "initial index first and repeated searches equal direct search" {
+    let rows: Vec<str> = [
+        "대한민국", decompose("대한민국", .Conjoining), "대한 민국", "대한😀민국",
+        "대하\u{11ab}민\u{1100}\u{116e}\u{11a8}", "ㄷㅎㅁㄱ", "", "대한민국",
+        "abc 한글😀", "\u{1161}\u{11ab}", "\u{1112}😀\u{1161}"
+    ]
+    let index = InitialIndex.new(rows)
+    for query in ["", "ㅎㅁ", "대한민국", "한민", "하\u{11ab}민", "ㅎ ㅁ", "ㅎ😀ㅁ", "ㄷㅁ", "abc", "ㄱ", "ᅡᆫ", "😀ᅡ"] {
+        let expected: Vec<u64> = []
+        for i in 0u64..rows.len() {
+            if contains_initials(rows[i], query) { expected.push(i) }
+        }
+        let first = index.find_all(query)
+        assert first == expected
+        assert index.count(query) == expected.len()
+        for _ in 0u64..3u64 {
+            assert index.find_all(query) == first
+            assert index.count(query) == expected.len()
+        }
+    }
+}
+
+test "initial index owns a snapshot and separates row boundaries" {
+    let rows: Vec<str> = ["대한", "민국", "대한민국"]
+    let index = InitialIndex.new(rows)
+    assert rows.len() == 3
+    rows.clear()
+    rows.push("서울")
+    assert index.count("ㅎㅁ") == 1
+    assert index.find_all("ㅎㅁ") == [2u64]
+    let independent = InitialIndex.new(rows)
+    assert independent.count("ㅎㅁ") == 0
+    assert independent.find_all("ㅅㅇ") == [0u64]
+    assert index.find_all("ㅅㅇ") == []
+}
+
+test "initial index preserves long unchanged prefixes and mixed scalars" {
+    let prefix = std.text.Builder.new()
+    for _ in 0u64..256u64 { prefix.push_str("ascii-prefix/") }
+    let text = std.text.Builder.from_str(prefix.to_str())
+    text.push_str("대한민국😀\u{1161}")
+    let query = std.text.Builder.from_str(prefix.to_str())
+    query.push_str("대한")
+    let original = text.finish()
+    let needle = query.finish()
+    let index = InitialIndex.new([original.clone(), prefix.to_str()])
+    assert index.find_all(needle) == [0u64]
+    assert index.count(needle) == 1
+    assert contains_initials(original, needle)
+    assert contains_initials(original, "ㅎㅁ")
+    assert initials(prefix.to_str()) == prefix.to_str()
+    assert index.find_all("😀\u{1161}") == [0u64]
+}

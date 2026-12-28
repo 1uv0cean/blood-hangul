@@ -1,0 +1,41 @@
+namespace hangul_bench
+
+// Only v0.1.1 exposes InitialIndex. Include construction in the first case only.
+
+pub fn bench_list_index_first(mut b: std.perf.Bencher) -> u64 {
+    let rows = labels()
+    let queries = ["ㅎㄱ", "ㅅㅇ"]
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((hangul.InitialIndex.new(rows).count(queries[i])).black_box())
+    }
+    sum
+}
+
+pub fn bench_list_index_reuse(mut b: std.perf.Bencher) -> u64 {
+    let rows = labels()
+    let queries = ["ㅎㄱ", "ㅅㅇ"]
+    let index = hangul.InitialIndex.new(rows)
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((index.count(queries[i])).black_box())
+    }
+    sum
+}
+
+pub fn bench_list_index_all(mut b: std.perf.Bencher) -> u64 {
+    let rows = labels()
+    let queries = ["ㅎㄱ", "ㅅㅇ"]
+    let index = hangul.InitialIndex.new(rows)
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((index.find_all(queries[i]).len()).black_box())
+    }
+    sum
+}

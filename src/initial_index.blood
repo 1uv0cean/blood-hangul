@@ -1,0 +1,48 @@
+/// Explicit, caller-owned reuse of the existing initials transformation.
+namespace hangul
+
+/// Stores only transformed rows. Duplicate rows and their original order are retained.
+/// Construction snapshots the input; queries never mutate it or use a global cache.
+pub struct InitialIndex { priv rows: Vec<str> }
+
+/// Transforms each row once, copying the result into this independent search index.
+pub fn InitialIndex.new(rows: Vec<str>) -> InitialIndex {
+    let prepared = Vec.with_capacity<str>(rows.len())
+    for row in rows { prepared.push(initials(row)) }
+    InitialIndex { rows: move prepared }
+}
+
+/// Counts matching rows, with the same contiguous search semantics as contains_initials.
+/// Empty query matches every row; other queries are transformed at most once per call.
+pub fn InitialIndex.count(index: InitialIndex, query: str) -> u64 {
+    if query.len() == 0 { return index.rows.len() }
+    if index.rows.is_empty() { return 0 }
+    if first_initial(query) is .Some(at) {
+        let needle = transform_initials(query, at)
+        initial_index_count_prepared(index, needle)
+    } else { initial_index_count_prepared(index, query) }
+}
+
+/// Returns matching zero-based row numbers in input order, including duplicate rows.
+/// Empty query returns every row number; queries are transformed at most once per call.
+pub fn InitialIndex.find_all(index: InitialIndex, query: str) -> Vec<u64> {
+    if index.rows.is_empty() { return [] }
+    if first_initial(query) is .Some(at) {
+        let needle = transform_initials(query, at)
+        initial_index_find_prepared(index, needle)
+    } else { initial_index_find_prepared(index, query) }
+}
+
+priv fn initial_index_count_prepared(index: InitialIndex, needle: str) -> u64 {
+    let count: u64 = 0
+    for row in index.rows { if row.contains(needle) { count += 1 } }
+    count
+}
+
+priv fn initial_index_find_prepared(index: InitialIndex, needle: str) -> Vec<u64> {
+    let matches: Vec<u64> = []
+    for i in 0u64..index.rows.len() {
+        if index.rows[i].contains(needle) { matches.push(i) }
+    }
+    move matches
+}

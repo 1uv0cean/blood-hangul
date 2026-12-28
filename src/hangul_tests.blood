@@ -82,6 +82,23 @@ test "initials respect modern conjoining syllable boundaries" {
     assert !contains_initials(decompose("대한 민국", .Conjoining), "ㅎㅁ")
 }
 
+test "initials unchanged and empty query fast paths preserve semantics" {
+    for text in ["", "ㄷㅎㅁㄱ", "ASCII 123😀", "é\u{301}👩‍💻", "ᅡᆫ", "x\u{0}ㄲ"] {
+        assert initials(text) == text
+        assert contains_initials(text, "")
+        assert contains_initials(text, text)
+    }
+    assert !contains_initials("", "대한민국")
+    assert contains_initials("ㄷㅎㅁㄱ", "한민")
+    assert contains_initials("ㄷㅎㅁㄱ", "한민")
+    assert !contains_initials("ㄷㅎ ㅁㄱ", "한민")
+    assert contains_initials("대한민국", "ㄷㅎㅁㄱ")
+    assert !contains_initials("대한민국", "ᅡᆫ")
+    assert initials("005/🚢é漢ᅡᆫ한글") == "005/🚢é漢ᅡᆫㅎㄱ"
+    assert initials("A😀한글") == "A😀ㅎㄱ"
+    assert contains_initials("A😀한글", "😀한ㄱ")
+}
+
 @tag("exhaustive")
 test "all 11172 modern syllables round trip" {
     for cp in 0xac00u32..=0xd7a3u32 {

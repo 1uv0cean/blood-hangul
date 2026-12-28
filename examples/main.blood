@@ -8,6 +8,12 @@ pub fn main() {
     let matched = hangul.contains_initials("대한민국", "ㅎㅁ")
     let directed = hangul.with_particle("서울", .Direction) ?? "unknown"
     let greeting = hangul.from_keys("dkssud")
+    let titles: Vec<str> = ["한글 교실", "서울역", "한국어 사전"]
+    let index = hangul.InitialIndex.new(titles)
+    let matches = index.find_all("ㅎㄱ")
+    assert matches == [0u64, 2u64]
+    assert index.count("ㅅㅇ") == 1
+    assert hangul.with_particle("부산", .Direction) == .Some("부산으로")
     // A nonzero exit on any public API regression, also in release builds.
     assert jamo == "ㅎㅏㄴ" && joined == "한" && initial_text == "ㄷㅎㅁㄱ"
     assert matched && directed == "서울로" && greeting == "안녕"
@@ -19,5 +25,6 @@ pub fn main() {
     dbg(matched)
     dbg(directed)
     dbg(greeting)
-    let _ = dbg(keys)
+    dbg(keys)
+    for i in matches { let _ = dbg(titles[i].clone()) }
 }

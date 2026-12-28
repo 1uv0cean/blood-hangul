@@ -168,13 +168,37 @@ pub fn compose(text: str, style: JamoStyle) -> str {
     if style == .Compatibility { compose_compat(chars) } else { compose_conjoining(chars) }
 }
 
+/// Find the first scalar that may change. Copy the unchanged prefix as a single slice.
+priv fn first_initial(text: str) -> Option<u64> {
+    let bytes: [u8] = text
+    let at: u64 = 0
+    while at < bytes.len() {
+        if bytes[at] < 128 { at += 1; continue }
+        let scalar = std.text.decode_char(text, at)
+        let cp: u32 = scalar.c
+        if is_syllable(cp) || (cp >= 0x1100 && cp <= 0x1112) { return .Some(at) }
+        at += scalar.len
+    }
+    .None
+}
+
 /// Produces one compatibility initial per modern syllable, including L V [T] and LV + T.
 /// Isolated vowels and trailing jamo are preserved, as are punctuation and emoji.
 pub fn initials(text: str) -> str {
-    let out = std.text.Builder.new()
+    let .Some(at) = first_initial(text) else { return text.clone() }
+    transform_initials(text, at)
+}
+
+priv fn transform_initials(text: str, at: u64) -> str {
+    // Replacement initials use three bytes, and consumed V/T only shorten the input.
+    let out = std.text.Builder.with_capacity(text.len())
+    if at > 0 { out.push_str(text[0..at]) }
     let after_l = false
     let after_lv = false
-    for cp: u32 in text.chars() {
+    // Start a borrowed cursor at the first changed scalar without materializing a substring.
+    let cursor = text.chars()
+    cursor.at = at
+    for cp: u32 in cursor {
         if after_l && cp >= 0x1161 && cp <= 0x1175 {
             after_l = false
             after_lv = true
@@ -197,5 +221,14 @@ pub fn initials(text: str) -> str {
 
 /// Contiguous substring search over initials(text) and initials(query); empty query matches.
 pub fn contains_initials(text: str, query: str) -> bool {
-    initials(text).contains(initials(query))
+    if query.len() == 0 { return true }
+    if text.len() == 0 { return false }
+    if first_initial(query) is .Some(at) {
+        let needle = transform_initials(query, at)
+        contains_prepared_initials(text, needle)
+    } else { contains_prepared_initials(text, query) }
+}
+
+priv fn contains_prepared_initials(text: str, needle: str) -> bool {
+    if first_initial(text) is .Some(at) { transform_initials(text, at).contains(needle) } else { text.contains(needle) }
 }

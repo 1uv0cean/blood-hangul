@@ -1,0 +1,20 @@
+namespace hangul_bench
+
+test "all benchmark search paths return the same rows" {
+    let rows = labels()
+    let index = hangul.InitialIndex.new(rows)
+    let keys = manual_keys(rows)
+    assert rows.len() == 1000 && keys.len() == 1000
+    assert scan(rows, "ㅎㄱ") == 300
+    assert scan(rows, "ㅅㅇ") == 200
+    for q in ["ㅎㄱ", "ㅅㅇ", "", "ㅁㅁ", " ", "한글", "한글", "0", "😀"] {
+        let n = scan(rows, q)
+        assert n == precompute_query(rows, q)
+        assert n == count_keys(keys, q)
+        assert n == index.count(q)
+        let matches = index.find_all(q)
+        let expected = scan_all(rows, q)
+        assert matches.len() == n && expected.len() == n
+        for i in 0u64..n { assert matches[i] == expected[i] }
+    }
+}

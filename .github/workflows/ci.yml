@@ -34,3 +34,27 @@ jobs:
           & $blood --db $db run hangul_example.main
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Pop-Location
+      - name: Benchmark public APIs and check allocations
+        shell: pwsh
+        run: |
+          $env:BLOOD_TOOLCHAIN = 'local'
+          $env:BLOOD_CC = (Get-Command clang.exe -CommandType Application).Source
+          $blood = "$pwd/.cache/blood/0.0.25/bin/blood.exe"
+          $json = & $blood --db .cache/compiler bench bench/ --samples 5 --warmup-ms 20 --min-ms 60 --json
+          if ($LASTEXITCODE) { Write-Output $json; exit $LASTEXITCODE }
+          $report = ($json -join [Environment]::NewLine) | ConvertFrom-Json
+          if (!$report.ok -or !$report.benchmarks) { throw 'Missing benchmark results.' }
+          $table = @('## Hangul benchmarks', '', 'Short CI run. Timings vary with the runner. Only allocation checks block the build.', '',
+            '| Case | Median ns/op | Allocations/op | Heap bytes/op |', '| --- | ---: | ---: | ---: |')
+          foreach ($row in $report.benchmarks) {
+            $case = $row.name -replace '^hangul_bench\.bench_', ''
+            $s = $row.stats
+            $table += "| $case | $([Math]::Round($s.median_ns_per_iter, 2)) | $($s.allocs_per_iter) | $($s.heap_bytes_per_iter) |"
+          }
+          $table | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          foreach ($case in 'particle_4096', 'list_index_reuse') {
+            $rows = @($report.benchmarks | Where-Object name -EQ "hangul_bench.bench_$case")
+            if ($rows.Count -ne 1 -or $rows[0].stats.allocs_per_iter -ne 0) {
+              throw "Expected a zero-allocation benchmark for $case."
+            }
+          }

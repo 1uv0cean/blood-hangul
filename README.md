@@ -1,49 +1,53 @@
-# blood-hangul 0.1.0
+# blood-hangul
 
-A standalone, dependency-free library written entirely in [Blood](https://github.com/anomalyco/blood/tree/v0.0.25). Supports modern Hangul (U+AC00–U+D7A3), explicit jamo representations, contiguous initial search, Korean particles and two-set keyboard conversion. Tested toolchain target: Blood **0.0.25**, Windows x86_64.
+**Let people type `ㅎㄱ` to find both `한글 교실` and `한국어 사전`.** Add Korean initial search, particle selection and keyboard conversion to a [Blood](https://github.com/anomalyco/blood/tree/v0.0.25) app without external dependencies or host permissions.
 
-[한국어 안내](docs/USAGE.ko.md) · [MIT License](LICENSE) · [Tests](https://github.com/1uv0cean/blood-hangul/actions/workflows/ci.yml)
+[한국어 사용법](docs/USAGE.ko.md) · [Benchmarks](bench/README.md) · [MIT](LICENSE) · [CI](https://github.com/1uv0cean/blood-hangul/actions/workflows/ci.yml)
 
-## Install
+## Try it
 
-Run this in a Blood project with Blood 0.0.25.
+With Blood 0.0.25, run the last command inside your project or create a small app from scratch.
 
 ```sh
-blood pkg add github:1uv0cean/blood-hangul@v0.1.0 --name hangul
+blood new my_app
+cd my_app
+blood pkg add github:1uv0cean/blood-hangul@v0.1.1 --name hangul
 ```
 
-Call the package as `hangul`. For example, `hangul.from_keys("dkssud")` returns `"안녕"` and `hangul.initials("대한민국")` returns `"ㄷㅎㅁㄱ"`. Commit `package.lock` with your application to pin the dependency.
-
-## Use as `hangul`
-
-To run the bundled example, see [Local toolchain and validation](#local-toolchain-and-validation). To integrate the library into a separate workspace, copy `package.blood` and `src/` into a folder named `blood-hangul` next to `my_app`. Use the following `my_app/package.blood`.
-
-```blood
-Package {
-    name: "my_app"
-    entry: "my_app.main"
-    deps: [Dep { name: "hangul", source: .Path { path: "../blood-hangul" }, caps: [] }]
-}
-```
-
-Blood 0.0.25 requires local `.Path` dependencies to be workspace members. At the common parent, declare `Workspace { members: ["blood-hangul", "my_app"], toolchain: "0.0.25" }` in `workspace.blood` (and use that parent workspace instead of a nested workspace). This project's own workspace already registers `.`, `examples` and `bench`. Each member is a separate package; the library itself consists of `package.blood` and `src` and needs no example or benchmark dependency.
-
-In `my_app/src/main.blood`, call functions by their qualified names.
+Replace `main.blood` with this example and run `blood run`. It prints `한글 교실` and `한국어 사전` in input order.
 
 ```blood
 namespace my_app
+
 pub fn main() {
-    dbg(hangul.decompose("한", .Compatibility)) // ㅎㅏㄴ
-    dbg(hangul.compose("ㅎㅏㄴ", .Compatibility)) // 한
-    dbg(hangul.initials("대한민국")) // ㄷㅎㅁㄱ
-    dbg(hangul.contains_initials("대한민국", "ㅎㅁ")) // true
-    dbg(hangul.with_particle("서울", .Direction)) // Some("서울로")
-    dbg(hangul.from_keys("dkssud")) // 안녕
-    let _ = dbg(hangul.to_keys("안녕")) // dkssud
+    let titles: Vec<str> = ["한글 교실", "서울역", "한국어 사전"]
+    let index = hangul.InitialIndex.new(titles)
+    let matches = index.find_all("ㅎㄱ")
+    assert matches == [0u64, 2u64]
+    assert index.count("ㅅㅇ") == 1
+    assert hangul.with_particle("서울", .Direction) == .Some("서울로")
+    assert hangul.with_particle("부산", .Direction) == .Some("부산으로")
+    assert hangul.from_keys("dkssud") == "안녕"
+    for i in matches { let _ = dbg(titles[i].clone()) }
 }
 ```
 
-The [examples](examples) directory is a separate consumer package with a real `.Path` dependency. The production package has `caps: []`, no external dependencies, no FFI and no unsafe code. Example output uses `dbg` (visible in dev builds).
+Keep `package.lock` with your app to pin the dependency.
+
+## When to use it
+
+- **Search as someone types.** For one string, call `hangul.contains_initials("한글", "ㅎㄱ")`. For a list, prepare an `InitialIndex` once. It stores each row’s initials and scans those strings for every query. `find_all` returns zero-based row numbers in order, including duplicates. Use `count` to avoid allocating a result list. Rebuild the index when rows change.
+- **Search across Unicode forms.** The precomposed syllable 한 and the sequence ᄒ + ᅡ + ᆫ both yield ㅎ. Spaces and emoji still separate matches. Search uses the initials of **both** arguments, so a query of `한글` can also match `한국`. Use literal string search for exact spelling.
+- **Generate Korean UI text.** `with_particle` picks the suffix from the final character, including the ㄹ exception in 서울로. It returns `None` when the pronunciation is unknown, so the app can choose a fallback.
+- **Offer a keyboard correction.** Convert a suspected two-set keyboard typo with `from_keys` and show it as a suggestion. It maps every ASCII letter, including intentional English.
+
+## Performance in v0.1.1
+
+On 1,000 sample labels, counting matches by calling `contains_initials` on each row took **113.72 µs in v0.1.0** and **85.32 µs in v0.1.1**. Building an `InitialIndex` and counting once took 84.04 µs. Reusing it took **6.16 µs** per count. The v0.1.0 baseline with manually cached initials took 8.07 µs per count after setup.
+
+Selecting `으로` or `로` now reads the final UTF-8 character directly. For a 64-syllable input, selecting the suffix went from 289.4 ns to 7.8 ns. Appending it with `with_particle` still copies the string.
+
+[See the inputs, first-search cost, raw timings and reproduction steps](bench/README.md). These are local measurements on Windows x86_64 with Blood 0.0.25.
 
 ## Public API
 
@@ -56,6 +60,9 @@ The [examples](examples) directory is a separate consumer package with a real `.
 | `compose(text, JamoStyle)` | `str`, representation-specific composition |
 | `initials(text)` | `str`, syllables/modern conjoining L → compatibility initials |
 | `contains_initials(text, query)` | `bool`, contiguous substring of both transformed strings |
+| `InitialIndex.new(rows)` | Reusable snapshot of the initials in a `Vec<str>` |
+| `index.count(query)` | `u64` number of matching rows |
+| `index.find_all(query)` | `Vec<u64>` matching positions in input order |
 | `ending(text)` | `Ending.Unknown / Vowel / Consonant / Rieul` |
 | `has_batchim(text)` | `Option<bool>`, unknown pronunciation → `None` |
 | `particle(text, Particle)` | `Option<str>`, suffix only |
@@ -78,13 +85,24 @@ The [examples](examples) directory is a separate consumer package with a real `.
 - `from_keys` converts **every ASCII letter run**; it cannot detect intended English. Other scalars, including existing Hangul/jamo, are preserved and break composition. Only `R E Q T W O P` are shifted keys; other uppercase letters map like lowercase letters. `to_keys` converts modern Hangul/jamo and preserves everything else, using canonical lowercase/shifted keys. Arbitrary mixed text is not reversible (`from_keys("A")` is ㅁ). There is no cursor, backspace handling, three-set layout, auto-detection or full interactive IME.
 - Empty transformation inputs return `""`; empty search query returns `true`; unknown particle input returns `None`. No function removes emoji or mixed text outside its stated mapping.
 
+## Run the repository example
+
+The [example app](examples/main.blood) is a separate package with a local dependency on `hangul`. Run these commands from a clone with Blood 0.0.25 and a native linker installed.
+
+```sh
+blood check
+blood lint
+blood test --engine native
+blood run hangul_example.main
+```
+
+Tests cover all **11,172** modern syllables, a mixed corpus and per-row checks against direct search. The [Windows CI workflow](.github/workflows/ci.yml) checks the package and runs the example.
+
 ## Local toolchain and validation
 
-Install the official Windows release into this folder only:
+To use a project-local copy of Blood on Windows, run these commands from the repository root.
 
 ```powershell
-# If this Windows session blocks local scripts, scope the change to this process:
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 ./scripts/install-blood.ps1
 $blood = (Get-ChildItem .cache/blood/0.0.25 -Recurse -Filter blood.exe | Select-Object -First 1).FullName
 $env:BLOOD_TOOLCHAIN = 'local'
@@ -95,35 +113,14 @@ $env:BLOOD_TOOLCHAIN = 'local'
 # If Clang or the SDK is missing, uncomment both lines below. An installed MSVC CRT is required.
 # ./scripts/install-native-tools.ps1
 # . ./scripts/use-local-native-tools.ps1
-& $blood --db .cache/compiler test src/hangul_tests.blood -k 'jamo representations' --engine native
-& $blood --db .cache/compiler test src/particles_tests.blood --engine native
-& $blood --db .cache/compiler test src/keyboard_tests.blood --engine native
 Push-Location examples
 & $blood --db ../.cache/example-compiler run hangul_example.main
 Pop-Location
 ```
 
-The exact [v0.0.25 release](https://github.com/anomalyco/blood/releases/tag/v0.0.25) ZIP SHA-256 is `5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914`. The installer checks both GitHub asset metadata and the downloaded ZIP against this pin. It changes no global PATH or toolchain setting. Upstream marks Windows support experimental. See [toolchain provenance and verification](docs/VERIFICATION.ko.md).
+The exact [v0.0.25 release](https://github.com/anomalyco/blood/releases/tag/v0.0.25) ZIP SHA-256 is `5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914`. The installer checks both GitHub asset metadata and the downloaded ZIP against this pin. It changes no global PATH or toolchain setting. Upstream marks Windows support experimental. See [original toolchain verification](docs/VERIFICATION.ko.md).
 
 If Clang/SDK are missing, `./scripts/install-native-tools.ps1` downloads pinned support archives into `.cache`, checks hashes, and extracts them without running installers. It reuses existing MSVC CRT libraries; it does not install Visual Studio. The support tools are build tools only, not library dependencies. `use-local-native-tools.ps1` sets only this PowerShell process's `BLOOD_CC` and `LIB`. Blood itself requires its general cache outside the checkout; `--db` keeps its project store local, but upstream-managed derived compiler caches still use `%LOCALAPPDATA%/blood/cache`.
 
-Run the full native test suite from the project root.
 
-```powershell
-& $blood --db .cache/compiler test --engine native
-```
-
-The two tests tagged `exhaustive` cover all **11,172** syllables individually and in a mixed string. They check arithmetic, both jamo forms, keyboard conversion, initials, final consonants and directional particles. The [CI workflow](.github/workflows/ci.yml) runs on pushes to main, pull requests and manual runs.
-
-## Reproducible small benchmark
-
-```powershell
-Push-Location bench
-& $blood --db ../.cache/bench-compiler build hangul_bench.main --dev -o ../.cache/hangul-bench.exe
-& ../.cache/hangul-bench.exe
-Pop-Location
-```
-
-The benchmark uses a fixed corpus, 100 warmup rounds and 10,000 timed rounds. It exercises conjoining decomposition/composition, keyboard conversion, initials and initial search, consuming output lengths in a checksum. Dev builds print rounds, UTF-8 corpus bytes, elapsed nanoseconds and checksum using `dbg`; compilation is outside the timed interval. Run five times on the same machine and compare the median. Record CPU, OS and compiler version; there is no portable performance threshold. Do not use `--release` with this `dbg` driver because that suppresses its output. This is a basic end-to-end allocation benchmark, not a statistical or cross-language comparison.
-
-Implementation follows the tagged official [language](https://github.com/anomalyco/blood/blob/v0.0.25/docs/guide/language.md), [package](https://github.com/anomalyco/blood/blob/v0.0.25/docs/guide/packages.md) and [test](https://github.com/anomalyco/blood/blob/v0.0.25/docs/guide/testing.md) guides and `std.text.Builder`, `str.chars`, `std.perf.now_ns` APIs from the same release. Modern syllable arithmetic follows [Unicode §3.12](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/).
+Implementation follows the [Blood package guide](https://github.com/anomalyco/blood/blob/v0.0.25/docs/guide/packages.md) and [Unicode §3.12](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/).

@@ -1,0 +1,264 @@
+namespace hangul_bench
+
+// Keep this file compatible with v0.1.0 so both versions use the same workload.
+priv fn repeated(unit: str, n: u64) -> str {
+    let out = std.text.Builder.new()
+    for _ in 0u64..n { out.push_str(unit) }
+    out.finish()
+}
+
+priv fn pair(n: u64) -> Vec<str> {
+    [repeated("대한민국", n), repeated("한글학교", n)]
+}
+
+priv fn labels() -> Vec<str> {
+    let rows: Vec<str> = []
+    for i in 0u64..100u64 {
+        for title in ["서울역", "한국어 교실", "부산항", "한글 문서", "도서관", "광주광역시", "한강공원", "대전 연구소", "서울시청", "제주 공항"] {
+            let name = std.text.Builder.from_str(title)
+            name.push_str(" ")
+            name.push_str(std.text.show(i))
+            rows.push(name.finish())
+        }
+    }
+    rows
+}
+
+priv fn manual_keys(rows: Vec<str>) -> Vec<str> {
+    let index = Vec.with_capacity<str>(rows.len())
+    for i in 0u64..rows.len() { index.push(hangul.initials(rows[i])) }
+    index
+}
+
+priv fn scan(rows: Vec<str>, q: str) -> u64 {
+    let count: u64 = 0
+    for i in 0u64..rows.len() {
+        if hangul.contains_initials(rows[i], q) { count += 1 }
+    }
+    count
+}
+
+priv fn precompute_query(rows: Vec<str>, q: str) -> u64 {
+    let key = hangul.initials(q)
+    let count: u64 = 0
+    for i in 0u64..rows.len() {
+        if hangul.initials(rows[i]).contains(key) { count += 1 }
+    }
+    count
+}
+
+priv fn count_keys(index: Vec<str>, q: str) -> u64 {
+    let key = hangul.initials(q)
+    let count: u64 = 0
+    for i in 0u64..index.len() {
+        if index[i].contains(key) { count += 1 }
+    }
+    count
+}
+
+priv fn scan_all(rows: Vec<str>, q: str) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for i in 0u64..rows.len() {
+        if hangul.contains_initials(rows[i], q) { ids.push(i) }
+    }
+    ids
+}
+
+// Each case alternates two equally sized inputs. Construct inputs before timing.
+
+priv fn measure_initials(mut b: std.perf.Bencher, n: u64) -> u64 {
+    let texts = pair(n)
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((hangul.initials(texts[i]).len()).black_box())
+    }
+    sum
+}
+
+pub fn bench_initials_4(mut b: std.perf.Bencher) -> u64 { measure_initials(mut b, 1) }
+pub fn bench_initials_64(mut b: std.perf.Bencher) -> u64 { measure_initials(mut b, 16) }
+pub fn bench_initials_4096(mut b: std.perf.Bencher) -> u64 { measure_initials(mut b, 1024) }
+
+priv fn measure_decompose(mut b: std.perf.Bencher, n: u64) -> u64 {
+    let texts = pair(n)
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((hangul.decompose(texts[i], .Compatibility).len()).black_box())
+    }
+    sum
+}
+
+pub fn bench_decompose_4(mut b: std.perf.Bencher) -> u64 { measure_decompose(mut b, 1) }
+pub fn bench_decompose_64(mut b: std.perf.Bencher) -> u64 { measure_decompose(mut b, 16) }
+pub fn bench_decompose_4096(mut b: std.perf.Bencher) -> u64 { measure_decompose(mut b, 1024) }
+
+priv fn measure_compose(mut b: std.perf.Bencher, n: u64) -> u64 {
+    let texts = pair(n)
+    let jamo = [hangul.decompose(texts[0], .Compatibility), hangul.decompose(texts[1], .Compatibility)]
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((hangul.compose(jamo[i], .Compatibility).len()).black_box())
+    }
+    sum
+}
+
+pub fn bench_compose_4(mut b: std.perf.Bencher) -> u64 { measure_compose(mut b, 1) }
+pub fn bench_compose_64(mut b: std.perf.Bencher) -> u64 { measure_compose(mut b, 16) }
+pub fn bench_compose_4096(mut b: std.perf.Bencher) -> u64 { measure_compose(mut b, 1024) }
+
+priv fn measure_to_keys(mut b: std.perf.Bencher, n: u64) -> u64 {
+    let texts = pair(n)
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((hangul.to_keys(texts[i]).len()).black_box())
+    }
+    sum
+}
+
+pub fn bench_to_keys_4(mut b: std.perf.Bencher) -> u64 { measure_to_keys(mut b, 1) }
+pub fn bench_to_keys_64(mut b: std.perf.Bencher) -> u64 { measure_to_keys(mut b, 16) }
+pub fn bench_to_keys_4096(mut b: std.perf.Bencher) -> u64 { measure_to_keys(mut b, 1024) }
+
+priv fn measure_from_keys(mut b: std.perf.Bencher, n: u64) -> u64 {
+    let texts = pair(n)
+    let keys = [hangul.to_keys(texts[0]), hangul.to_keys(texts[1])]
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((hangul.from_keys(keys[i]).len()).black_box())
+    }
+    sum
+}
+
+pub fn bench_from_keys_4(mut b: std.perf.Bencher) -> u64 { measure_from_keys(mut b, 1) }
+pub fn bench_from_keys_64(mut b: std.perf.Bencher) -> u64 { measure_from_keys(mut b, 16) }
+pub fn bench_from_keys_4096(mut b: std.perf.Bencher) -> u64 { measure_from_keys(mut b, 1024) }
+
+priv fn measure_particle(mut b: std.perf.Bencher, n: u64) -> u64 {
+    let texts = pair(n)
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add(((hangul.particle(texts[i], .Direction) ?? "").len()).black_box())
+    }
+    sum
+}
+
+pub fn bench_particle_4(mut b: std.perf.Bencher) -> u64 { measure_particle(mut b, 1) }
+pub fn bench_particle_64(mut b: std.perf.Bencher) -> u64 { measure_particle(mut b, 16) }
+pub fn bench_particle_4096(mut b: std.perf.Bencher) -> u64 { measure_particle(mut b, 1024) }
+
+priv fn measure_with_particle(mut b: std.perf.Bencher, n: u64) -> u64 {
+    let texts = pair(n)
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add(((hangul.with_particle(texts[i], .Direction) ?? "").len()).black_box())
+    }
+    sum
+}
+
+pub fn bench_with_particle_4(mut b: std.perf.Bencher) -> u64 { measure_with_particle(mut b, 1) }
+pub fn bench_with_particle_64(mut b: std.perf.Bencher) -> u64 { measure_with_particle(mut b, 16) }
+pub fn bench_with_particle_4096(mut b: std.perf.Bencher) -> u64 { measure_with_particle(mut b, 1024) }
+
+priv fn measure_search(mut b: std.perf.Bencher, n: u64) -> u64 {
+    let texts = pair(n)
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((if hangul.contains_initials(texts[i], "ㅎㄱ") { 1u64 } else { 0u64 }).black_box())
+    }
+    sum
+}
+
+pub fn bench_search_4(mut b: std.perf.Bencher) -> u64 { measure_search(mut b, 1) }
+pub fn bench_search_64(mut b: std.perf.Bencher) -> u64 { measure_search(mut b, 16) }
+pub fn bench_search_4096(mut b: std.perf.Bencher) -> u64 { measure_search(mut b, 1024) }
+
+// Search queries with a long non-Korean prefix or conjoining jamo.
+priv fn search_pair(mut b: std.perf.Bencher, a: str, c: str) -> u64 {
+    let sum: u64 = 0
+    let first = false
+    while b.step() {
+        first = (!first).black_box()
+        let found = if first { hangul.contains_initials(a, "ㅎㄱ") } else { hangul.contains_initials(c, "ㅎㄱ") }
+        if found.black_box() { sum += 1 }
+    }
+    sum
+}
+
+pub fn bench_search_ascii_prefix(mut b: std.perf.Bencher) -> u64 {
+    let prefix = repeated("ABCD", 1023)
+    let a = std.text.Builder.from_str(prefix)
+    let c = std.text.Builder.from_str(prefix)
+    a.push_str("대한민국")
+    c.push_str("한글학교")
+    search_pair(mut b, a.finish(), c.finish())
+}
+
+pub fn bench_search_conjoining(mut b: std.perf.Bencher) -> u64 {
+    let texts = pair(1024)
+    search_pair(mut b, hangul.decompose(texts[0], .Conjoining), hangul.decompose(texts[1], .Conjoining))
+}
+
+pub fn bench_list_plain(mut b: std.perf.Bencher) -> u64 {
+    let rows = labels()
+    let queries = ["ㅎㄱ", "ㅅㅇ"]
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((scan(rows, queries[i])).black_box())
+    }
+    sum
+}
+
+pub fn bench_list_query_once(mut b: std.perf.Bencher) -> u64 {
+    let rows = labels()
+    let queries = ["ㅎㄱ", "ㅅㅇ"]
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((precompute_query(rows, queries[i])).black_box())
+    }
+    sum
+}
+
+pub fn bench_list_manual_reuse(mut b: std.perf.Bencher) -> u64 {
+    let rows = labels()
+    let queries = ["ㅎㄱ", "ㅅㅇ"]
+    let keys = manual_keys(rows)
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((count_keys(keys, queries[i])).black_box())
+    }
+    sum
+}
+
+pub fn bench_list_scan_all(mut b: std.perf.Bencher) -> u64 {
+    let rows = labels()
+    let queries = ["ㅎㄱ", "ㅅㅇ"]
+    let sum: u64 = 0
+    let i: u64 = 0
+    while b.step() {
+        i = (1u64 - i).black_box()
+        sum = sum.wrapping_add((scan_all(rows, queries[i]).len()).black_box())
+    }
+    sum
+}

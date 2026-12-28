@@ -1,7 +1,7 @@
 /// Pure modern Hangul text utilities. SPDX-License-Identifier: MIT
 Package {
     name: "hangul"
-    version: "0.1.0"
+    version: "0.1.1"
     src: "src"
     caps: []
 }

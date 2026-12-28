@@ -32,3 +32,24 @@ test "all five particle pairs and rieul exception" {
     assert with_particle("서울", .Direction) == .Some("서울로")
     assert with_particle("사람", .Topic) == .Some("사람은")
 }
+
+test "ending reads only the final UTF8 scalar after mixed prefixes" {
+    let prefix = std.text.Builder.new()
+    for _ in 0u64..512u64 { prefix.push_str("ASCII😀한글/\u{0}") }
+    for pair in [
+        ("", Ending.Unknown), ("A", Ending.Unknown), ("é", Ending.Unknown),
+        ("😀", Ending.Unknown), ("\u{301}", Ending.Unknown), ("\u{0}", Ending.Unknown),
+        ("한", Ending.Consonant), ("가", Ending.Vowel), ("길", Ending.Rieul),
+        ("닭", Ending.Consonant), ("ㄹ", Ending.Rieul), ("ㅏ", Ending.Vowel),
+        ("\u{11af}", Ending.Rieul), ("\u{11ab}", Ending.Consonant),
+        ("\u{1161}", Ending.Vowel), ("ᄀ", Ending.Unknown),
+        ("한!", Ending.Unknown), ("길 ", Ending.Unknown)
+    ] {
+        assert ending(pair.0) == pair.1
+        if pair.0.len() != 0 {
+            let text = std.text.Builder.from_str(prefix.to_str())
+            text.push_str(pair.0)
+            assert ending(text.to_str()) == pair.1
+        }
+    }
+}
